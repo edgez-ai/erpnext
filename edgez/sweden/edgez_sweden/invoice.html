@@ -1,0 +1,18 @@
+<style>table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid #ddd}.number{text-align:right}</style>
+<h1>{{ 'Kreditfaktura' if doc.is_return else 'Faktura' }}</h1>
+<p>Fakturanummer: {{ doc.name | e }} · Fakturadatum: {{ doc.posting_date }}<br>
+Leveransdatum: {{ doc.edgez_supply_date }} · Förfallodatum: {{ doc.due_date }}</p>
+{% if doc.return_against %}<p>Krediterar faktura: {{ doc.return_against | e }}</p>{% endif %}
+<table><tr><td><strong>{{ doc.company | e }}</strong><br>{{ doc.company_address_display or '' }}<br>
+Organisationsnummer: {{ doc.edgez_seller_organization_number | e }}<br>
+VAT: {{ doc.company_tax_id | e }}</td><td><strong>{{ doc.customer_name | e }}</strong><br>
+{{ doc.address_display or '' }}{% if doc.tax_id %}<br>VAT: {{ doc.tax_id | e }}{% endif %}</td></tr></table>
+<table><thead><tr><th>Beskrivning</th><th>Antal</th><th>Enhet</th><th>À-pris exkl. moms</th><th>Belopp exkl. moms</th></tr></thead><tbody>
+{% for item in doc.items %}<tr><td>{{ item.description }}</td><td>{{ item.qty }}</td><td>{{ item.uom | e }}</td><td>{{ item.get_formatted('net_rate', doc) }}</td><td>{{ item.get_formatted('net_amount', doc) }}</td></tr>{% endfor %}
+</tbody></table>
+<table><tr><th>Moms %</th><th>Beskattningsunderlag (SEK)</th><th>Moms (SEK)</th></tr>
+{% for tax in tax_summary(doc) %}<tr><td>{{ tax.rate }}</td><td>{{ '%.2f' | format(tax.base) }}</td><td>{{ '%.2f' | format(tax.vat) }}</td></tr>{% endfor %}</table>
+<p>Summa exkl. moms: {{ doc.get_formatted('net_total') }}<br>Moms: {{ doc.get_formatted('total_taxes_and_charges') }}<br>
+<strong>Att betala: {{ doc.get_formatted('grand_total') }}</strong></p>
+{% if doc.payment_terms_template %}<p>Betalningsvillkor: {{ doc.payment_terms_template | e }}</p>{% endif %}
+{% if doc.terms %}<div>{{ doc.terms }}</div>{% endif %}

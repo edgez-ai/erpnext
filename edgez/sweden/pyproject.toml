@@ -1,0 +1,10 @@
+[project]
+name = "edgez_sweden"
+version = "0.1.0"
+description = "Swedish accounting extensions for EdgeZ ERPNext"
+requires-python = ">=3.14"
+authors = [{name = "EdgeZ"}]
+license = "GPL-3.0-or-later"
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"

@@ -1,0 +1,10 @@
+app_name = "edgez_sweden"
+app_title = "EdgeZ Sweden"
+app_publisher = "EdgeZ"
+app_description = "Swedish VAT, invoice checks and SIE 4i transaction export"
+app_email = "developers@edgez.ai"
+app_license = "GPL-3.0"
+required_apps = ["erpnext"]
+after_install = "edgez_sweden.setup.install"
+doc_events = {"Sales Invoice": {"before_submit": "edgez_sweden.invoice.validate"}}
+jinja = {"methods": ["edgez_sweden.invoice.tax_summary"]}

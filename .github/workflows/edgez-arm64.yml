@@ -1,0 +1,63 @@
+name: EdgeZ ERPNext ARM64 image
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the reviewed commit image to GHCR
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: edgez-arm64-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Test Sweden export
+        run: PYTHONPATH=edgez/sweden python3 -m unittest discover -s edgez/sweden/tests -v
+      - name: Define immutable source tag
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
+      - name: Build native ARM64 image from fork source
+        run: |
+          test "$(uname -m)" = aarch64
+          docker buildx build --platform linux/arm64 --load \
+            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION="$GITHUB_SHA" -f edgez/Dockerfile -t "$IMAGE" .
+          test "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = arm64
+      - name: Smoke test installed applications and runtime commands
+        run: |
+          docker run --rm --entrypoint bash "$IMAGE" -euc '
+            env/bin/python -c "import erpnext,edgez_sweden; from edgez_sweden.sie import render; assert erpnext.__version__ == '\''16.62.0'\''"
+            command -v bench
+            command -v nginx-entrypoint.sh
+            command -v start.sh
+          '
+      - name: Package image archive
+        run: |
+          docker save "$IMAGE" | gzip > erpnext-linux-arm64.tar.gz
+          shasum -a 256 erpnext-linux-arm64.tar.gz > erpnext-linux-arm64.tar.gz.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: erpnext-arm64-${{ github.sha }}
+          path: |
+            erpnext-linux-arm64.tar.gz
+            erpnext-linux-arm64.tar.gz.sha256
+          retention-days: 14
+      - name: Publish only when explicitly selected
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io
+      - name: Summarize
+        run: |
+          echo "ARM64 image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Archive is a standard Docker archive, not an EdgeZ release asset. No device deployment occurred." >> "$GITHUB_STEP_SUMMARY"
