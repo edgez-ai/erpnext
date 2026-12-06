@@ -3,12 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the reviewed commit image to GHCR
+        description: Publish the reviewed commit image to Docker Hub
         type: boolean
         default: false
 permissions:
   contents: read
-  packages: write
 concurrency:
   group: edgez-arm64-${{ github.ref }}
   cancel-in-progress: false
@@ -23,7 +22,7 @@ jobs:
       - name: Test Sweden export
         run: PYTHONPATH=edgez/sweden python3 -m unittest discover -s edgez/sweden/tests -v
       - name: Define immutable source tag
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
+        run: echo "IMAGE=docker.io/jasonhao123/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Build native ARM64 image from fork source
         run: |
           test "$(uname -m)" = aarch64
@@ -46,9 +45,14 @@ jobs:
         run: |
           export ERPNEXT_IMAGE="$IMAGE"
           docker compose -f edgez/docker-compose.test.yaml up -d
-          timeout 1200 docker compose -f edgez/docker-compose.test.yaml wait create-site
           test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose -f edgez/docker-compose.test.yaml ps -aq create-site)")" = 0
           curl --retry 60 --retry-all-errors --retry-delay 5 -fsS http://127.0.0.1:8080/api/method/ping
+      - name: Inspect failed isolated bootstrap
+        if: failure()
+        run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100
+        env:
+          ERPNEXT_IMAGE: ${{ env.IMAGE }}
+          ERPNEXT_PUBLIC_URL: https://ci.example.invalid
       - name: Stop isolated CI stack
         if: always()
         run: docker compose -f edgez/docker-compose.test.yaml down -v
@@ -66,14 +70,15 @@ jobs:
             erpnext-linux-arm64.tar.gz
             erpnext-linux-arm64.tar.gz.sha256
           retention-days: 14
+      - name: Log in to the existing Docker Hub publisher
+        if: inputs.publish
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish only when explicitly selected
         if: inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE"
-          docker logout ghcr.io
+        run: docker push "$IMAGE"
       - name: Summarize
         run: |
           echo "ARM64 image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
