@@ -8,6 +8,12 @@ try:
     from edgez_sweden.setup import configure_company
     from edgez_sweden.api import export_sie
 
+    # Follow the real setup wizard's upstream master-data initialization.
+    # A new site intentionally has no warehouse types until this wizard step.
+    from erpnext.setup.setup_wizard.operations.install_fixtures import install
+    install(country="Sweden")
+    frappe.db.set_value("Currency", "SEK", "enabled", 1)
+
     company = frappe.get_doc({
         "doctype": "Company", "company_name": "EdgeZ CI Sweden", "abbr": "ECS",
         "country": "Sweden", "default_currency": "SEK",
