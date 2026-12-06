@@ -30,6 +30,9 @@ COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/sweden/ apps/edgez_sweden/
 RUN env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden \
     && cd apps/erpnext && yarn install --frozen-lockfile \
-    && cd ../.. && bench build --app erpnext \
+    && cd ../.. \
+    && test ! -d sites/assets \
+    && ln -s ../assets sites/assets \
+    && bench build --app erpnext \
     && printf 'frappe\nerpnext\nedgez_sweden\n' > sites/apps.txt \
     && chmod -R g=u apps/edgez_sweden
