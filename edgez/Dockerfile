@@ -14,6 +14,7 @@ LABEL org.opencontainers.image.source="${SOURCE_URL}" \
 # (frontend) otherwise rewrites Origin to https://frontend, failing Frappe's
 # origin-vs-host validation on a custom public domain.
 USER root
+RUN mkdir -p /run/erpnext-secrets && chown 1000:0 /run/erpnext-secrets && chmod 700 /run/erpnext-secrets
 RUN python3 - <<'PYCODE'
 from pathlib import Path
 p = Path('/templates/nginx/frappe.conf.template')
