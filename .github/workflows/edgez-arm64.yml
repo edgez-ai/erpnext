@@ -38,6 +38,23 @@ jobs:
             command -v nginx-entrypoint.sh
             command -v start.sh
           '
+      - name: Verify MariaDB bootstrap and Frappe app installation
+        env:
+          ERPNEXT_PUBLIC_URL: https://ci.example.invalid
+          ERPNEXT_BIND_ADDRESS: 127.0.0.1
+          ERPNEXT_HTTP_PORT: 8080
+        run: |
+          export ERPNEXT_IMAGE="$IMAGE"
+          docker compose -f edgez/docker-compose.test.yaml up -d
+          timeout 1200 docker compose -f edgez/docker-compose.test.yaml wait create-site
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose -f edgez/docker-compose.test.yaml ps -aq create-site)")" = 0
+          curl --retry 60 --retry-all-errors --retry-delay 5 -fsS http://127.0.0.1:8080/api/method/ping
+      - name: Stop isolated CI stack
+        if: always()
+        run: docker compose -f edgez/docker-compose.test.yaml down -v
+        env:
+          ERPNEXT_IMAGE: ${{ env.IMAGE }}
+          ERPNEXT_PUBLIC_URL: https://ci.example.invalid
       - name: Package image archive
         run: |
           docker save "$IMAGE" | gzip > erpnext-linux-arm64.tar.gz

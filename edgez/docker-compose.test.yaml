@@ -1,0 +1,184 @@
+# Jetson ARM64 Docker Compose stack. NOT an EdgeZ release manifest: see README.md.
+# Intentionally no x-edgez.release until EdgeZ supports an intact multi-service stack.
+name: invoice-erpnext
+
+x-erpnext: &erpnext
+  image: ${ERPNEXT_IMAGE:?Set the reviewed fork ARM64 image tag or digest}
+  platform: linux/arm64
+  restart: unless-stopped
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+
+x-ready: &ready
+  create-site:
+    condition: service_completed_successfully
+
+services:
+  bootstrap:
+    <<: *erpnext
+    restart: 'no'
+    volumes:
+      - credentials:/run/erpnext-secrets
+    entrypoint: [python, -c]
+    command:
+      - |
+        import os, secrets
+        from pathlib import Path
+        os.umask(0o077)
+        for name in ('db_root_password', 'admin_password'):
+            path = Path('/run/erpnext-secrets') / name
+            if not path.exists():
+                with path.open('x') as out:
+                    out.write(secrets.token_hex(32))
+            if not path.read_text().strip():
+                raise RuntimeError('Empty persisted credential; inspect manually')
+  db:
+    image: mariadb:11.8.6@sha256:a7a644e095da9f033a8277df91f1cbf8ae9411a9109e2eea2861e7b046d73580
+    platform: linux/arm64
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/erpnext-secrets/db_root_password
+    volumes:
+      - db-data:/var/lib/mysql
+      - credentials:/run/erpnext-secrets:ro
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      start_period: 30s
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  redis-cache:
+    image: redis:6.2.21-alpine@sha256:d0d3a0cff409bcea8197b93963b2464bc327418742b0a468b97383df402270fd
+    platform: linux/arm64
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis-queue:
+    image: redis:6.2.21-alpine@sha256:d0d3a0cff409bcea8197b93963b2464bc327418742b0a468b97383df402270fd
+    platform: linux/arm64
+    restart: unless-stopped
+    command: [redis-server, --appendonly, 'yes']
+    volumes:
+      - redis-queue-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  configurator:
+    <<: *erpnext
+    restart: 'no'
+    entrypoint: [bash, -euc]
+    command:
+      - |
+        ls -1 apps > sites/apps.txt
+        bench set-config -g db_host db
+        bench set-config -gp db_port 3306
+        bench set-config -g redis_cache redis://redis-cache:6379
+        bench set-config -g redis_queue redis://redis-queue:6379
+        bench set-config -g redis_socketio redis://redis-queue:6379
+        bench set-config -gp socketio_port 9000
+        bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell
+    depends_on:
+      db: {condition: service_healthy}
+      redis-cache: {condition: service_healthy}
+      redis-queue: {condition: service_healthy}
+
+  create-site:
+    <<: *erpnext
+    restart: 'no'
+    entrypoint: [bash, -euc]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - logs:/home/frappe/frappe-bench/logs
+      - credentials:/run/erpnext-secrets:ro
+    environment:
+      ERPNEXT_PUBLIC_URL: ${ERPNEXT_PUBLIC_URL:?Set the external HTTPS origin}
+    command:
+      - |
+        python -c 'import os; from urllib.parse import urlsplit; u=urlsplit(os.environ["ERPNEXT_PUBLIC_URL"]); assert u.scheme == "https" and u.hostname and not u.username and not u.password and u.path in ("", "/") and not u.query and not u.fragment, "Expected public HTTPS origin"'
+        if [ -f sites/frontend/.edgez-initialized ]; then
+          bench --site frontend list-apps --format json | python -c 'import json,sys; assert {"erpnext", "edgez_sweden"} <= set(json.load(sys.stdin)["frontend"]), "Required apps missing"'
+          bench --site frontend set-config host_name "$$ERPNEXT_PUBLIC_URL"
+          exit 0
+        fi
+        if [ -e sites/frontend ]; then
+          echo 'Existing or partial frontend site: inspect/restore manually; refusing to overwrite.' >&2
+          exit 1
+        fi
+        bench new-site frontend --db-root-username root \
+          --db-root-password "$$(cat /run/erpnext-secrets/db_root_password)" \
+          --admin-password "$$(cat /run/erpnext-secrets/admin_password)" \
+          --mariadb-user-host-login-scope '%' --install-app erpnext --set-default
+        bench --site frontend install-app edgez_sweden
+        bench --site frontend set-config host_name "$$ERPNEXT_PUBLIC_URL"
+        touch sites/frontend/.edgez-initialized
+    depends_on:
+      configurator: {condition: service_completed_successfully}
+
+  backend:
+    <<: *erpnext
+    depends_on: *ready
+
+  websocket:
+    <<: *erpnext
+    command: [node, /home/frappe/frappe-bench/apps/frappe/socketio.js]
+    depends_on: *ready
+
+  queue-short:
+    <<: *erpnext
+    command: [bench, worker, --queue, 'short,default']
+    depends_on: *ready
+
+  queue-long:
+    <<: *erpnext
+    command: [bench, worker, --queue, 'long,default,short']
+    depends_on: *ready
+
+  scheduler:
+    <<: *erpnext
+    command: [bench, schedule]
+    depends_on: *ready
+
+  frontend:
+    <<: *erpnext
+    command: [nginx-entrypoint.sh]
+    stop_signal: SIGQUIT
+    stop_grace_period: 10s
+    environment:
+      TRUST_UPSTREAM_FORWARDED_PROTO: 'on'
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: frontend
+      UPSTREAM_REAL_IP_ADDRESS: '127.0.0.1'
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: 'off'
+      PROXY_READ_TIMEOUT: '120'
+      CLIENT_MAX_BODY_SIZE: 50m
+    ports:
+      - '${ERPNEXT_BIND_ADDRESS:-127.0.0.1}:${ERPNEXT_HTTP_PORT:-8080}:8080'
+    depends_on:
+      create-site: {condition: service_completed_successfully}
+      backend: {condition: service_started}
+      websocket: {condition: service_started}
+
+volumes:
+  credentials:
+  db-data:
+  redis-queue-data:
+  sites:
+  logs:
