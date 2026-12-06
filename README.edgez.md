@@ -13,10 +13,9 @@ Run `.github/workflows/edgez-arm64.yml` against the reviewed branch/commit. It
 uses GitHub's native `ubuntu-24.04-arm` runner, runs Sweden exporter tests,
 builds/inspects the architecture, checks imports, and uploads a Docker image
 archive plus SHA-256 checksum. `publish=false` by default. Explicitly select
-`publish=true` to publish `ghcr.io/edgez-ai/erpnext:sha-<full commit SHA>` with the
-repository's `GITHUB_TOKEN` package permission. Configure package visibility or
-read-only pull credentials separately if private. Use the resulting registry
-digest for deployments. No `latest` tag is produced. No device is deployed.
+`publish=true` to publish `docker.io/jasonhao123/erpnext:sha-<full commit SHA>`
+using the organization's existing Docker Hub publisher. Use the resulting
+registry digest for deployments. Organization GHCR visibility policy is unchanged. No `latest` tag is produced. No device is deployed.
 
 For a local native ARM64 build from the fork root:
 
@@ -25,10 +24,14 @@ docker buildx build --platform linux/arm64 --load -f edgez/Dockerfile \
   --build-arg VCS_REF="$(git rev-parse HEAD)" -t edgez-local/erpnext:dev .
 ```
 
-This is a standard Docker/Compose image pipeline. It does not claim EdgeZ
-release-cache compatibility: the current platform flattens services into separate
-stacks, and cannot preserve ERPNext's shared network, sites volume or init jobs.
-See the Invoice System `edge/README.md` for the verified platform limitations.
+This is a standard Docker/Compose image pipeline. The CI also starts an
+isolated MariaDB/Redis stack, installs ERPNext and this app, and checks the web
+ping endpoint before publishing. The Invoice System template consumes this
+image from a real `edge/erpnext` submodule and its declarative infra definition.
+The updated EdgeZ `isolatedStackV1` contract preserves shared volumes, service
+DNS and one-shot dependencies, while `managedDomainsV1` reconciles the frontend
+route without bypassing local agent approval. See the template edge guide for
+resource limits, source commit pinning, domain policy and runtime acceptance.
 
 ## Sweden app
 
@@ -109,6 +112,7 @@ actual recipient before using the exporter for bookkeeping transfer.
   2025-08-06, sections 5–6 and #VER/#TRANS. CP437, not UTF-8.
 
 Sources checked 2026-12-06. Unit tests cover serializer failures and amounts;
-full Frappe/MariaDB integration, mixed-rate tax calculations, rendered invoice
-PDF, actual recipient SIE acceptance and Jetson runtime still require a Docker
-host. A passing serializer test is not a claim that these integration checks ran.
+the image workflow validates actual MariaDB/Frappe site bootstrap. Full
+business integration (mixed-rate posting and credits), rendered invoice PDF,
+recipient SIE acceptance and the actual Jetson route still require separate
+verification. Passing serializer/domain tests do not claim those checks ran.
