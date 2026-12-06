@@ -47,6 +47,9 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml up -d
           test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose -f edgez/docker-compose.test.yaml ps -aq create-site)")" = 0
           curl --retry 60 --retry-all-errors --retry-delay 5 -fsS http://127.0.0.1:8080/api/method/ping
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-sweden.py:/tmp/ci-sweden.py:ro" \
+            create-site /tmp/ci-sweden.py
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100
