@@ -34,7 +34,8 @@ def run(service,code,payload):
         input=json.dumps(payload).encode(),capture_output=True)
     if result.returncode:
         # Child exceptions can contain HTTP headers or request payloads: never relay them.
-        raise RuntimeError(service+' MCP provisioning failed; inspect a sanitized device diagnostic')
+        diagnostic=next((line[9:] for line in result.stderr.decode(errors='replace').splitlines() if line.startswith('MCP_DIAG ')),None)
+        raise RuntimeError(service+' MCP provisioning failed'+(' '+diagnostic if diagnostic else '; no credential output retained'))
     return json.loads(result.stdout)
 
 
@@ -58,11 +59,13 @@ values=json.loads(pathlib.Path("/data/secrets.json").read_text())
 c=httpx.Client(base_url="http://127.0.0.1:4444",trust_env=False,timeout=30)
 r=c.post("/auth/email/login",json={"email":"admin@example.com","password":values["PLATFORM_ADMIN_PASSWORD"]});r.raise_for_status()
 auth={"Authorization":"Bearer "+r.json()["access_token"]}
+stage="tool inventory"
 try:
  tools=c.get("/tools",headers=auth);tools.raise_for_status();body=tools.json()
  tools=body if isinstance(body,list) else body.get("tools",[])
  selected=[]
  for definition in payload["tools"]:
+  stage="register "+definition["name"]
   found=[t for t in tools if t["name"]==definition["name"]]
   if found:
    assert len(found)==1 and found[0]["url"]==definition["url"] and found[0]["visibility"]=="private"
@@ -70,6 +73,7 @@ try:
   else:
    response=c.post("/tools",headers=auth,json={"tool":definition});response.raise_for_status();selected.append(response.json()["id"])
  sid=payload["server_id"]
+ stage="virtual server"
  response=c.get("/servers/"+sid,headers=auth)
  if response.status_code==404:
   response=c.post("/servers",headers=auth,json={"server":{"id":sid,"name":"EdgeZ Finance Read Only","description":"Company-bound invoice and imported bank transaction read tools; no HR, writes or payments","associated_tools":selected},"visibility":"private"})
@@ -77,9 +81,11 @@ try:
  else:
   response.raise_for_status();server=response.json()
   assert server["name"]=="EdgeZ Finance Read Only" and set(server["associated_tools"])==set(selected)
+ stage="scoped token"
  response=c.post("/tokens",headers=auth,json={"name":"ChatGPT finance read connection","expires_in_days":90,"scope":{"server_id":sid,"permissions":payload["permissions"]}})
  response.raise_for_status();token=response.json()
  try:
+  stage="scope restrictions"
   limited={"Authorization":"Bearer "+token["access_token"]}
   assert c.get("/tokens",headers=limited).status_code==403
   assert c.post("/servers",headers=limited,json={}).status_code==403
@@ -87,6 +93,16 @@ try:
   c.delete("/tokens/"+token["token"]["id"],headers=auth).raise_for_status()
   raise
  print(json.dumps({"token":token["access_token"],"id":token["token"]["id"],"server_id":sid,"tool_count":len(selected)}))
+except BaseException as exc:
+ response=getattr(exc,"response",None)
+ details=[]
+ if response is not None:
+  try:
+   body=response.json().get("detail",[])
+   if isinstance(body,list):details=[{"location":x.get("loc"),"type":x.get("type")} for x in body if isinstance(x,dict)]
+  except (ValueError,AttributeError):pass
+ print("MCP_DIAG "+json.dumps({"stage":stage,"type":type(exc).__name__,"status":response.status_code if response is not None else None,"validation":details}),file=sys.stderr)
+ raise
 finally:
  c.post("/auth/logout",headers=auth);c.close()
 ''',{'tools':definitions(tool_origin,erp['secret']),'server_id':SERVER_ID,'permissions':PERMISSIONS})

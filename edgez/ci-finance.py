@@ -26,7 +26,12 @@ with httpx.Client(base_url="http://frontend:8080",trust_env=False,timeout=30) as
     for path in ("/api/resource/User","/api/resource/Salary Slip","/api/method/edgez_control.api.configuration"):
         assert c.get(path,headers=headers).status_code in (401,403)
     assert c.get("/api/method/edgez_control.ai.list_invoices",headers={**headers,"X-Auth-Token":"wrong"}).status_code in (401,403)
-    assert c.get("/api/method/edgez_control.ai.list_invoices",headers=headers,params={"limit":1000}).status_code in (400,417)
+    invalid=c.get("/api/method/edgez_control.ai.list_invoices",headers=headers,params={"limit":1000})
+    try:diagnostic=invalid.json()
+    except ValueError:diagnostic={}
+    print('Invalid-limit diagnostic',invalid.status_code,diagnostic.get('exc_type'),
+          diagnostic.get('message',{}).get('limit') if isinstance(diagnostic.get('message'),dict) else None,flush=True)
+    assert invalid.status_code in (400,417)
 frappe.set_user(USER)
 for doctype in ("Sales Invoice","Bank Transaction"):
     assert frappe.has_permission(doctype,"read")
