@@ -35,6 +35,8 @@ web_headers = {'Host':'ci.example.invalid','X-Forwarded-Proto':'https','Origin':
 response = http.post('/api/method/login', headers=web_headers, data={
     'usr':'Administrator','pwd':Path('/run/erpnext-secrets/admin_password').read_text().strip()})
 assert response.status_code == 200 and response.json()['message'] == 'Logged In'
+logo = http.get('/assets/enable_banking/banking.svg', headers=web_headers)
+assert logo.status_code == 200 and '<svg' in logo.text
 authenticated = {**web_headers,'Cookie':'sid='+http.cookies.get('sid')}
 for method in ('refresh_account_details_and_balances','refresh_connection_details_and_balances','sync_account_transactions'):
     denied = http.get('/api/method/enable_banking.sync.'+method, headers=authenticated,

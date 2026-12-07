@@ -10,6 +10,7 @@ LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
       org.opencontainers.image.revision="${VCS_REF}" \
       ai.edgez.erpnext.revision="${VCS_REF}"
 COPY --chown=frappe:0 . apps/erpnext/
+COPY --chown=frappe:0 edgez/sweden/ apps/edgez_sweden/
 COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
 COPY --chown=frappe:0 edgez/contextforge-app/ apps/edgez_contextforge/
 COPY --chown=frappe:0 edgez/enable-banking/ apps/enable_banking/
@@ -17,4 +18,5 @@ RUN env/bin/pip install --no-deps -e apps/edgez_contextforge \
     && env/bin/pip install --no-deps -e apps/enable_banking \
     && env/bin/python -c "import jwt,cryptography; from packaging.version import Version; assert Version(cryptography.__version__) >= Version('46')" \
     && ln -s /home/frappe/frappe-bench/apps/edgez_contextforge/edgez_contextforge/public assets/edgez_contextforge \
+    && ln -s /home/frappe/frappe-bench/apps/enable_banking/enable_banking/public assets/enable_banking \
     && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision
