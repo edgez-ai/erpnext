@@ -60,6 +60,9 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-sweden.py:/tmp/ci-sweden.py:ro" \
             create-site /tmp/ci-sweden.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-banking.py:/tmp/ci-banking.py:ro" \
+            create-site /tmp/ci-banking.py
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
             --entrypoint python3 -v "$PWD/edgez/ci-contextforge.py:/tmp/ci-contextforge.py:ro" \
             contextforge /tmp/ci-contextforge.py

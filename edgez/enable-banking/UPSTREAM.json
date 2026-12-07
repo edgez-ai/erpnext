@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/david-loe/enable_banking",
+  "revision": "3202ab039d13f87535fbaf51ba4b39a6e0bff324",
+  "license": "AGPL-3.0",
+  "changes": [
+    "Mutating browser methods require POST for Frappe CSRF enforcement."
+  ]
+}

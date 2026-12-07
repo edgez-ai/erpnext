@@ -12,6 +12,9 @@ LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
 COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
 COPY --chown=frappe:0 edgez/contextforge-app/ apps/edgez_contextforge/
+COPY --chown=frappe:0 edgez/enable-banking/ apps/enable_banking/
 RUN env/bin/pip install --no-deps -e apps/edgez_contextforge \
+    && env/bin/pip install --no-deps -e apps/enable_banking \
+    && env/bin/python -c "import jwt,cryptography; from packaging.version import Version; assert Version(cryptography.__version__) >= Version('46')" \
     && ln -s /home/frappe/frappe-bench/apps/edgez_contextforge/edgez_contextforge/public assets/edgez_contextforge \
     && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision

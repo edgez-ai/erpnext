@@ -1,0 +1,196 @@
+{
+ "actions": [],
+ "creation": "2026-06-18 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "operation_section",
+  "enabled",
+  "automatic_sync",
+  "sync_interval",
+  "operation_column",
+  "initial_import_days",
+  "overlap_days",
+  "max_transaction_pages",
+  "max_transactions_per_sync",
+  "default_consent_days",
+  "notification_section",
+  "expiry_notification_lead_days",
+  "expiry_notification_frequency",
+  "connection_section",
+  "app_id",
+  "redirect_url",
+  "callback_url",
+  "private_key_section",
+  "private_key_configured",
+  "private_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "operation_section",
+   "fieldtype": "Section Break",
+   "label": "Operation"
+  },
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "default": "0",
+   "depends_on": "enabled",
+   "fieldname": "automatic_sync",
+   "fieldtype": "Check",
+   "label": "Automatically Synchronize Mapped Accounts"
+  },
+  {
+   "default": "Every Hour",
+   "depends_on": "eval:doc.enabled && doc.automatic_sync",
+   "fieldname": "sync_interval",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Synchronization Interval",
+   "options": "Every Hour\nFour Times a Day\nOnce a Day",
+   "reqd": 1
+  },
+  {
+   "fieldname": "operation_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "90",
+   "description": "Number of days requested by the first transaction import.",
+   "fieldname": "initial_import_days",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Initial Import Days",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "7",
+   "description": "Number of days repeated by incremental imports to catch late changes.",
+   "fieldname": "overlap_days",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Incremental Import Overlap Days",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "20",
+   "description": "Maximum provider transaction pages fetched for one account run.",
+   "fieldname": "max_transaction_pages",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Maximum Transaction Pages",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "5000",
+   "description": "Maximum transactions accepted from the provider for one account run.",
+   "fieldname": "max_transactions_per_sync",
+   "fieldtype": "Int",
+   "label": "Maximum Transactions per Account Run",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "90",
+   "description": "Requested consent duration before applying the ASPSP maximum.",
+   "fieldname": "default_consent_days",
+   "fieldtype": "Int",
+   "label": "Default Consent Days",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "notification_section",
+   "fieldtype": "Section Break",
+   "label": "Notifications"
+  },
+  {
+   "default": "7",
+   "description": "Send connection expiry notifications this many days before authorization expiry.",
+   "fieldname": "expiry_notification_lead_days",
+   "fieldtype": "Int",
+   "label": "Expiry Notification Lead Days",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "default": "Daily",
+   "fieldname": "expiry_notification_frequency",
+   "fieldtype": "Select",
+   "label": "Expiry Notification Frequency",
+   "options": "Daily\nOnce",
+   "reqd": 1
+  },
+  {
+   "fieldname": "connection_section",
+   "fieldtype": "Section Break",
+   "label": "API Configuration"
+  },
+  {
+   "fieldname": "app_id",
+   "fieldtype": "Data",
+   "label": "Application ID",
+   "reqd": 1
+  },
+  {
+   "description": "Must exactly match a redirect URL registered for the Enable Banking application.",
+   "fieldname": "redirect_url",
+   "fieldtype": "Data",
+   "label": "Redirect URL",
+   "reqd": 1
+  },
+  {
+   "description": "Public API method URL to register as the Enable Banking redirect URL.",
+   "fieldname": "callback_url",
+   "fieldtype": "Data",
+   "label": "Callback URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "private_key_section",
+   "fieldtype": "Section Break",
+   "label": "Private Key"
+  },
+  {
+   "default": "0",
+   "fieldname": "private_key_configured",
+   "fieldtype": "Check",
+   "label": "Private Key Configured",
+   "read_only": 1
+  },
+  {
+   "fieldname": "private_key",
+   "fieldtype": "Password",
+   "hidden": 1,
+   "label": "Encrypted Private Key"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-06-23 15:19:33.011630",
+ "modified_by": "Administrator",
+ "module": "Enable Banking",
+ "name": "Enable Banking Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
