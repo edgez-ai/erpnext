@@ -33,6 +33,18 @@ assert accounts > 1000
 frappe.db.commit()
 frappe.destroy()
 
+# Simulate the already deployed prototype: its Page belonged to EdgeZ Control.
+# The successor app must take ownership without dropping the existing settings.
+subprocess.run(["bench","--site","frontend","install-app","edgez_control"],check=True)
+connect()
+frappe.get_doc({"doctype":"Page","name":"contextforge","page_name":"contextforge",
+                "title":"ContextForge","module":"EdgeZ Control","standard":"Yes",
+                "roles":[{"role":"System Manager"}]}).insert()
+control=frappe.get_single("EdgeZ Control Settings")
+control.gateway_admin_email="admin@example.com"
+control.gateway_admin_password="Synthetic_CI_managed_password_only_123!"
+control.save();frappe.db.commit();frappe.destroy()
+
 for _ in range(2):
     subprocess.run(["env/bin/python", "apps/erpnext/edgez/site_apps.py"], check=True)
     connect()
@@ -54,6 +66,7 @@ for _ in range(2):
     assert icons[0].app == "edgez_control" and icons[1].app == "edgez_contextforge"
     assert icons[1].link == "/desk/contextforge"
     assert frappe.db.get_value("Page", "contextforge", "module") == "ContextForge"
+    assert frappe.get_single("EdgeZ Control Settings").get_password("gateway_admin_password") == "Synthetic_CI_managed_password_only_123!"
     from edgez_control.api import configuration, authorize_contextforge, launch_contextforge
     assert authorize_contextforge()["authorized"]
     assert "gateway_token" not in configuration() and "device_credential" not in configuration()
