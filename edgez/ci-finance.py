@@ -21,6 +21,10 @@ with httpx.Client(base_url="http://frontend:8080",trust_env=False,timeout=30) as
         result=c.get(route,headers=headers)
         assert result.status_code==200, (method,result.status_code)
         assert result.json()["message"]["items"]==[]
+        paged=c.get(route,headers=headers,params={'limit':1,'offset':2,'date_from':'2026-01-01','date_to':'2026-01-31'})
+        assert paged.status_code==200
+        payload=paged.json()['message']
+        assert payload['limit']==1 and payload['offset']==2 and payload['date_from']=='2026-01-01' and payload['date_to']=='2026-01-31'
         assert c.get(route,headers={"Host":"ci.example.invalid"}).status_code in (401,403)
         assert c.post(route,headers=headers,json={}).status_code in (401,403,405)
     for path in ("/api/resource/User","/api/resource/Salary Slip","/api/method/edgez_control.api.configuration"):

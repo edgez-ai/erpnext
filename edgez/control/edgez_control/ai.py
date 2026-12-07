@@ -28,7 +28,11 @@ def authenticate():
         raise frappe.AuthenticationError("Invalid or expired finance read credential")
     if settings.ai_reader_user != USER or not frappe.db.get_value("User", USER, "enabled"):
         raise frappe.AuthenticationError("Finance reader is disabled")
+    # set_user clears form_dict; preserve the already parsed request arguments,
+    # as Frappe's own API-key authentication does.
+    arguments = frappe.local.form_dict
     frappe.set_user(USER)
+    frappe.local.form_dict = arguments
 
 
 def company():

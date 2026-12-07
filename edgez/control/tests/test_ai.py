@@ -18,7 +18,7 @@ class FinanceTests(unittest.TestCase):
             session=Record(user=self.settings.ai_reader_user), get_roles=lambda:["EdgeZ AI Reader"],
             get_single=lambda *a:self.settings, get_request_header=lambda *a:"secret",
             request=Record(path="/api/method/edgez_control.ai.list_invoices",method="GET"),
-            db=Record(get_value=lambda *a:1),set_user=Mock(),get_all=Mock(return_value=["bank"]),
+            db=Record(get_value=lambda *a:1),set_user=Mock(),local=Record(form_dict={'limit':'1'}),get_all=Mock(return_value=["bank"]),
             get_list=Mock(return_value=[]))
         utils=Record(get_datetime=lambda value:value,now_datetime=datetime.now)
         with patch.dict('sys.modules',{'frappe':self.fake,'frappe.utils':utils}):
@@ -30,6 +30,13 @@ class FinanceTests(unittest.TestCase):
         for route,method in [('/api/resource/Salary Slip','GET'),('/api/method/edgez_control.ai.list_invoices','POST')]:
             self.fake.request=Record(path=route,method=method)
             with self.assertRaises(Rejected):self.module.authenticate()
+
+    def test_auth_preserves_query_arguments_when_switching_user(self):
+        original=self.fake.local.form_dict
+        self.fake.set_user.side_effect=lambda *a:setattr(self.fake.local,'form_dict',{})
+        self.module.authenticate()
+        self.assertIs(self.fake.local.form_dict,original)
+        self.assertEqual(self.fake.local.form_dict['limit'],'1')
 
     def test_bad_expired_or_disabled_credentials_are_rejected(self):
         self.fake.get_request_header=lambda *a:'wrong'
