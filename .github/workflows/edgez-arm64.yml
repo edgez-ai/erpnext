@@ -76,6 +76,9 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
             --entrypoint python3 -v "$PWD/edgez/ci-oauth.py:/tmp/ci-oauth.py:ro" \
             contextforge /tmp/ci-oauth.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-oauth-storage.py:/tmp/ci-oauth-storage.py:ro" \
+            create-site /tmp/ci-oauth-storage.py
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100

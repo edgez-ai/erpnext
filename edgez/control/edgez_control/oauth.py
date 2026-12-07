@@ -103,8 +103,8 @@ def redirect(uri):
 def lookup(field, value, lock=False):
     if field not in ('code_hash','token_hash') or not isinstance(value,str) or not 1 <= len(value) <= 256:
         return None
-    rows = frappe.db.sql('SELECT name FROM `tabEdgeZ OAuth Grant` WHERE `'+field+'`=%s'+(' FOR UPDATE' if lock else ''), (digest(value),))
-    return frappe.get_doc(GRANT,rows[0][0]) if rows else None
+    rows = frappe.db.sql('SELECT * FROM `tabEdgeZ OAuth Grant` WHERE `'+field+'`=%s'+(' FOR UPDATE' if lock else ''), (digest(value),),as_dict=True)
+    return frappe.get_doc({'doctype':GRANT,**rows[0]}) if rows else None
 
 
 class Validator(RequestValidator):
@@ -169,6 +169,9 @@ class Validator(RequestValidator):
         # save_bearer_token transitions Code -> Active in this same locked transaction.
         pass
 
+    def validate_user(self, username, password, client, request, *args, **kwargs):
+        return False
+
     def validate_grant_type(self, client_id, grant_type, client, request, *args, **kwargs):
         return client_id == CLIENT and grant_type in ('authorization_code','refresh_token')
 
@@ -179,9 +182,10 @@ class Validator(RequestValidator):
         name = frappe.db.get_value(REFRESH,{'token_hash':digest(refresh_token)},'grant')
         if not name:
             return False
-        frappe.db.sql('SELECT name FROM `tabEdgeZ OAuth Grant` WHERE name=%s FOR UPDATE',(name,))
-        grant = frappe.get_doc(GRANT,name)
-        row = frappe.get_doc(REFRESH,{'token_hash':digest(refresh_token)})
+        locked = frappe.db.sql('SELECT * FROM `tabEdgeZ OAuth Grant` WHERE name=%s FOR UPDATE',(name,),as_dict=True)
+        grant = frappe.get_doc({'doctype':GRANT,**locked[0]})
+        rows = frappe.db.sql('SELECT name,used FROM `tabEdgeZ OAuth Refresh` WHERE token_hash=%s FOR UPDATE',(digest(refresh_token),),as_dict=True)
+        row = rows[0]
         if row.used:
             grant.status = 'Revoked';grant.save(ignore_permissions=True)
             return False  # Replay revokes the whole consent grant.
@@ -262,6 +266,8 @@ def approve(**kwargs):
 def token(**kwargs):
     try:
         p = params()
+        if p.get('grant_type') not in ('authorization_code','refresh_token'):
+            return error('unsupported_grant_type')
         if not bound(p) or frappe.request.mimetype != 'application/x-www-form-urlencoded':
             return error()
         headers,body,status = server().create_token_response(frappe.request.url,'POST',urlencode(p),dict(frappe.request.headers))
@@ -283,8 +289,8 @@ def revoke(**kwargs):
         if not grant:
             row = frappe.db.get_value(REFRESH,{'token_hash':digest(p.get('token',''))},'grant')
             if row:
-                frappe.db.sql('SELECT name FROM `tabEdgeZ OAuth Grant` WHERE name=%s FOR UPDATE',(row,))
-                grant = frappe.get_doc(GRANT,row)
+                locked=frappe.db.sql('SELECT * FROM `tabEdgeZ OAuth Grant` WHERE name=%s FOR UPDATE',(row,),as_dict=True)
+                grant = frappe.get_doc({'doctype':GRANT,**locked[0]})
         if grant and grant.client_id == CLIENT:
             grant.status='Revoked';grant.save(ignore_permissions=True)
         return response({})
