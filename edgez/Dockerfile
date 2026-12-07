@@ -32,9 +32,10 @@ WORKDIR /home/frappe/frappe-bench
 RUN test "$TARGETARCH" = arm64
 COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/sweden/ apps/edgez_sweden/
+COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
 RUN python apps/erpnext/edgez/fetch_apps.py \
     && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision \
-    && env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden \
+    && env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden -e apps/edgez_control \
     && env/bin/pip install -e apps/hrms -e apps/crm \
     && cd apps/erpnext && yarn install --frozen-lockfile \
     && cd ../hrms && yarn install --frozen-lockfile --ignore-scripts \
@@ -47,8 +48,9 @@ RUN python apps/erpnext/edgez/fetch_apps.py \
     && ln -s ../assets sites/assets \
     && ln -s /home/frappe/frappe-bench/apps/hrms/hrms/public assets/hrms \
     && ln -s /home/frappe/frappe-bench/apps/crm/crm/public assets/crm \
+    && ln -s /home/frappe/frappe-bench/apps/edgez_control/edgez_control/public assets/edgez_control \
     && bench build --app erpnext \
     && bench build --app hrms \
     && bench build --app crm \
-    && printf 'frappe\nerpnext\nedgez_sweden\nhrms\ncrm\n' > sites/apps.txt \
+    && printf 'frappe\nerpnext\nedgez_sweden\nhrms\ncrm\nedgez_control\n' > sites/apps.txt \
     && chmod -R g=u apps/edgez_sweden

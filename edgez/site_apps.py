@@ -19,7 +19,7 @@ site = Path("sites/frontend")
 revision = Path("apps/erpnext/edgez/image-revision").read_text().strip()
 marker = site / ".edgez-apps-revision"
 progress = site / ".edgez-apps-upgrading"
-required = {"erpnext", "edgez_sweden", "hrms", "crm"}
+required = {"erpnext", "edgez_sweden", "hrms", "crm", "edgez_control"}
 with (site / ".edgez-apps-lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     installed = set(json.loads(bench("list-apps", "--format", "json", capture=True))["frontend"])
@@ -38,7 +38,7 @@ with (site / ".edgez-apps-lock").open("a") as lock:
         if (site / ".edgez-initialized").exists() and not backup_marker.exists():
             bench("backup", "--with-files")
             backup_marker.touch()
-        for app in ("hrms", "crm"):
+        for app in ("hrms", "crm", "edgez_control"):
             if app not in installed:
                 bench("install-app", app)
         bench("migrate")
@@ -51,4 +51,4 @@ with (site / ".edgez-apps-lock").open("a") as lock:
         bench("set-maintenance-mode", "off")
         progress.unlink()
     bench("set-config", "host_name", os.environ["ERPNEXT_PUBLIC_URL"])
-    print("Image apps ready: ERPNext, Sweden, HRMS, CRM")
+    print("Image apps ready: ERPNext, Sweden, HRMS, CRM, EdgeZ Control")

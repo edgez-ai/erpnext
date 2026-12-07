@@ -32,7 +32,7 @@ jobs:
       - name: Smoke test installed applications and runtime commands
         run: |
           docker run --rm --entrypoint bash "$IMAGE" -euc '
-            env/bin/python -c "import erpnext,edgez_sweden,hrms,crm; from edgez_sweden.sie import render; assert erpnext.__version__ == '\''16.62.0'\''"
+            env/bin/python -c "import erpnext,edgez_sweden,hrms,crm,edgez_control; from edgez_sweden.sie import render; assert erpnext.__version__ == '\''16.62.0'\''"
             command -v bench
             command -v nginx-entrypoint.sh
             command -v start.sh

@@ -32,12 +32,22 @@ frappe.destroy()
 for _ in range(2):
     subprocess.run(["env/bin/python", "apps/erpnext/edgez/site_apps.py"], check=True)
     connect()
-    assert {"hrms", "crm", "erpnext", "edgez_sweden"} <= set(frappe.get_installed_apps())
+    assert {"hrms", "crm", "erpnext", "edgez_sweden", "edgez_control"} <= set(frappe.get_installed_apps())
     assert frappe.db.exists("Company", company_name)
     assert frappe.db.count("Account", {"company": company_name}) == accounts
     assert frappe.db.exists("DocType", "Salary Slip")
     assert frappe.db.exists("DocType", "CRM Lead")
     assert frappe.db.exists("DocType", "CRM Deal")
+    assert frappe.db.exists("Page", "edgez-control")
+    from edgez_control.api import configuration
+    assert "gateway_token" not in configuration() and "device_credential" not in configuration()
+    frappe.set_user("Guest")
+    try:
+        configuration()
+        raise AssertionError("Guest reached control settings")
+    except frappe.PermissionError:
+        pass
+    frappe.set_user("Administrator")
     assert not frappe.conf.maintenance_mode
     from crm.api import check_app_permission
     from hrms.hr.utils import check_app_permission as check_hr_permission

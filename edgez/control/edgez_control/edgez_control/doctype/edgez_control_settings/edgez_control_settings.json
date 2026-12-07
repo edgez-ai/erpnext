@@ -1,0 +1,46 @@
+{
+  "doctype": "DocType",
+  "name": "EdgeZ Control Settings",
+  "module": "EdgeZ Control",
+  "issingle": 1,
+  "track_changes": 0,
+  "field_order": [
+    "gateway_enabled",
+    "gateway_token",
+    "device_certificate",
+    "device_credential"
+  ],
+  "fields": [
+    {
+      "fieldname": "gateway_enabled",
+      "label": "Enable MCP gateway connection",
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "gateway_token",
+      "label": "Gateway API credential",
+      "fieldtype": "Password"
+    },
+    {
+      "fieldname": "device_certificate",
+      "label": "Device TLS trust certificate",
+      "fieldtype": "Code",
+      "options": "Plain Text"
+    },
+    {
+      "fieldname": "device_credential",
+      "label": "Paired device credential",
+      "fieldtype": "Password",
+      "hidden": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1
+    }
+  ]
+}
