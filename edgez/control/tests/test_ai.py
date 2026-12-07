@@ -1,5 +1,5 @@
 import importlib
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace as Record
 import unittest
 from unittest.mock import Mock, patch
@@ -20,7 +20,7 @@ class FinanceTests(unittest.TestCase):
             request=Record(path="/api/method/edgez_control.ai.list_invoices",method="GET"),
             db=Record(get_value=lambda *a:1),set_user=Mock(),local=Record(form_dict={'limit':'1'}),get_all=Mock(return_value=["bank"]),
             get_list=Mock(return_value=[]))
-        utils=Record(get_datetime=lambda value:value,now_datetime=datetime.now)
+        utils=Record(get_datetime=lambda value:value,now_datetime=datetime.now,nowdate=lambda:date.today().isoformat())
         with patch.dict('sys.modules',{'frappe':self.fake,'frappe.utils':utils}):
             self.module=importlib.import_module('edgez_control.ai')
         self.patcher=patch.object(self.module,'frappe',self.fake);self.patcher.start();self.addCleanup(self.patcher.stop)

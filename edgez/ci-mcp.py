@@ -29,9 +29,10 @@ with httpx.Client(base_url='http://127.0.0.1:8080',trust_env=False,timeout=60) a
     c.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','method':'notifications/initialized'})
     result=message(c.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}}))
     tools=result['result']['tools']
-    assert {t['name'] for t in tools}=={'list_invoices','get_invoice','list_bank_transactions'}
+    print('Discovered finance MCP tools:',sorted(t['name'] for t in tools),flush=True)
+    assert {t['name'] for t in tools}=={'list-invoices','get-invoice','list-bank-transactions'}
     assert all(t['annotations']['readOnlyHint'] and not t['annotations']['destructiveHint'] for t in tools)
-    for index,name in enumerate(('list_invoices','list_bank_transactions'),3):
+    for index,name in enumerate(('list-invoices','list-bank-transactions'),3):
         result=message(c.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':index,
             'method':'tools/call','params':{'name':name,'arguments':{}}}))
         assert not result.get('error'), 'MCP tool dispatch failed'

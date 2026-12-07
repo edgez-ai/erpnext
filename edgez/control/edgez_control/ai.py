@@ -4,7 +4,7 @@ import hmac
 import secrets
 
 import frappe
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, now_datetime, nowdate
 
 ROLE = "EdgeZ AI Reader"
 USER = "edgez-ai-reader@edgez.ai"
@@ -45,7 +45,7 @@ def company():
 
 def window(date_from=None, date_to=None, limit=20, offset=0):
     try:
-        end = date.fromisoformat(str(date_to)) if date_to else date.today()
+        end = date.fromisoformat(str(date_to)) if date_to else date.fromisoformat(nowdate())
         start = date.fromisoformat(str(date_from)) if date_from else end - timedelta(days=90)
         size, skip = int(limit), int(offset)
         if start > end or (end - start).days > 366 or not 1 <= size <= 100 or not 0 <= skip <= 10000:

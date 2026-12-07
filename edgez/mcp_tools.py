@@ -14,7 +14,7 @@ def definitions(origin, secret):
         "get_invoice": "Read one sales invoice and its line items for the assigned company. No writes.",
         "list_bank_transactions": "Read imported bank transactions for company-owned bank accounts. No bank credentials, account identifiers or HR data. No writes or payments.",
     }
-    return [{"name": name, "description": text, "integration_type": "REST", "request_type": "GET",
+    return [{"name": name.replace("_", "-"), "description": text, "integration_type": "REST", "request_type": "GET",
         "url": origin + "/api/method/edgez_control.ai." + name,
         "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 140}} if name == "get_invoice" else window,
                         "required": ["name"] if name == "get_invoice" else [], "additionalProperties": False},
