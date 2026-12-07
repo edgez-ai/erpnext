@@ -7,6 +7,8 @@
   "field_order": [
     "gateway_enabled",
     "gateway_token",
+    "gateway_admin_email",
+    "gateway_admin_password",
     "device_certificate",
     "device_credential"
   ],
@@ -21,6 +23,19 @@
       "fieldname": "gateway_token",
       "label": "Gateway API credential",
       "fieldtype": "Password"
+    },
+    {
+      "fieldname": "gateway_admin_email",
+      "label": "Managed gateway administrator email",
+      "fieldtype": "Data",
+      "options": "Email",
+      "default": "admin@example.com"
+    },
+    {
+      "fieldname": "gateway_admin_password",
+      "label": "Managed gateway administrator password",
+      "fieldtype": "Password",
+      "hidden": 1
     },
     {
       "fieldname": "device_certificate",

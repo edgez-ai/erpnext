@@ -156,3 +156,48 @@ def authorize_contextforge():
     """Nginx auth subrequest: every native UI/API request requires ERP admin access."""
     require_admin()
     return {"authorized": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def launch_contextforge():
+    """Exchange managed credentials internally; return only a fixed UI path."""
+    doc = settings()
+    password = doc.get_password("gateway_admin_password", raise_exception=False)
+    if not password or not doc.gateway_admin_email:
+        frappe.throw("A device owner must provision the managed gateway administrator first")
+    origin = (frappe.conf.host_name or "").rstrip("/")
+    parsed = urlsplit(origin)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.username or parsed.password:
+        frappe.throw("Configure the deployment HTTPS origin first")
+    headers = {"Host": parsed.netloc, "Origin": origin, "X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/contextforge"}
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            login = session.get("http://contextforge:4444/admin/login", headers=headers, allow_redirects=False, timeout=(5,15))
+            csrf = login.cookies.get("mcpgateway_csrf_token")
+            if login.status_code != 200 or not csrf:
+                raise ValueError("Gateway login unavailable")
+            # The physical stack connection is HTTP; explicitly forward this
+            # Secure cookie instead of disabling HTTPS cookie protection.
+            result = session.post("http://contextforge:4444/admin/login", headers={**headers, "Cookie":"mcpgateway_csrf_token="+csrf,"X-CSRF-Token":csrf},
+                                  data={"email":doc.gateway_admin_email,"password":password,"csrf_token":csrf}, allow_redirects=False, timeout=(5,15))
+            location = urlsplit(result.headers.get("Location", ""))
+            token = result.cookies.get("jwt_token")
+            if result.status_code not in (302,303) or location.path.rstrip("/") != "/contextforge/admin" or location.query or token is None:
+                raise ValueError("Gateway login rejected")
+            if location.netloc and location.netloc != parsed.netloc:
+                raise ValueError("Foreign gateway redirect")
+            csrf = result.cookies.get("mcpgateway_csrf_token") or csrf
+            frappe.local.edgez_gateway_cookies = {"jwt_token": token, "mcpgateway_csrf_token": csrf}
+    except (requests.RequestException, ValueError):
+        frappe.throw("Gateway login failed; ask a device owner to check the managed credentials")
+    frappe.logger("edgez_control").info("ContextForge administrator session opened by ERP user %s", frappe.session.user)
+    return {"url":"/contextforge/admin/"}
+
+
+def set_gateway_cookies(response, request=None):
+    # Frappe v16 CookieManager has no cookie-path option. Use its documented
+    # after_request response hook to set narrowly scoped browser session cookies.
+    for key, value in getattr(frappe.local, "edgez_gateway_cookies", {}).items():
+        response.set_cookie(key, value, max_age=3600, secure=True,
+                            httponly=key == "jwt_token", samesite="Strict", path="/contextforge")

@@ -1,6 +1,7 @@
 """Disposable CI: native UI, ERP session gate, cookies, CSRF and assets."""
 from html.parser import HTMLParser
 import json
+import re
 from pathlib import Path
 import time
 import httpx
@@ -39,7 +40,23 @@ assert '/contextforge/admin' in r.headers['location'] and 'error=' not in r.head
 jwt_cookie=next(c for c in client.cookies.jar if c.name=='jwt_token')
 assert jwt_cookie.secure and jwt_cookie.path == '/contextforge'
 assert any(k.lower()=='httponly' for k in jwt_cookie._rest)
-r=client.get('/contextforge/admin',headers=authenticated());assert r.status_code == 200
+r=client.get('/contextforge/admin/',headers=authenticated());assert r.status_code == 200, 'Admin home HTTP '+str(r.status_code)
+# Store only disposable CI native administrator credentials through ERP's
+# permission- and CSRF-protected settings method; verify the managed launch.
+desk=client.get('/desk',headers=authenticated());assert desk.status_code==200
+csrf_erp=re.search(r"frappe.csrf_token\s*=\s*[\"']([^\"']+)",desk.text).group(1)
+h={**authenticated(),'X-Frappe-CSRF-Token':csrf_erp}
+r=client.post('/api/method/frappe.client.set_value',headers=h,data={'doctype':'EdgeZ Control Settings','name':'EdgeZ Control Settings','fieldname':json.dumps({'gateway_admin_email':'admin@example.com','gateway_admin_password':password})})
+assert r.status_code==200, 'Managed settings HTTP '+str(r.status_code)
+client.cookies.delete('jwt_token')
+r=client.post('/api/method/edgez_control.api.launch_contextforge',headers={**authenticated(),'X-Frappe-CSRF-Token':csrf_erp})
+assert r.status_code==200, 'Managed launch HTTP '+str(r.status_code)
+assert r.json()['message']=={'url':'/contextforge/admin/'}
+assert password not in r.text
+jwt_cookie=next(c for c in client.cookies.jar if c.name=='jwt_token')
+assert jwt_cookie.secure and jwt_cookie.path=='/contextforge'
+assert any(k.lower()=='httponly' for k in jwt_cookie._rest)
+r=client.get('/contextforge/admin/',headers=authenticated());assert r.status_code==200
 class Assets(HTMLParser):
     def __init__(self):super().__init__();self.urls=set()
     def handle_starttag(self,tag,attrs):

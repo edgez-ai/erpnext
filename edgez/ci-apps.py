@@ -42,11 +42,11 @@ for _ in range(2):
     assert frappe.db.exists("Page", "contextforge")
     from frappe.apps import get_apps
     assert {"EdgeZ Control", "ContextForge"} <= {a["title"] for a in get_apps()}
-    from edgez_control.api import configuration, authorize_contextforge
+    from edgez_control.api import configuration, authorize_contextforge, launch_contextforge
     assert authorize_contextforge()["authorized"]
     assert "gateway_token" not in configuration() and "device_credential" not in configuration()
     frappe.set_user("Guest")
-    for check in (configuration, authorize_contextforge):
+    for check in (configuration, authorize_contextforge, launch_contextforge):
         try:
             check()
             raise AssertionError("Guest reached privileged gateway control")

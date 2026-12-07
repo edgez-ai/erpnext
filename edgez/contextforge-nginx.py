@@ -14,7 +14,7 @@ map $http_cookie $edgez_gateway_cookie {
 locations = '''
     # Docker DNS is resolved at request time: gateway downtime cannot stop ERP nginx.
     resolver 127.0.0.11 valid=30s ipv6=off;
-    location = /contextforge { return 302 /contextforge/admin; }
+    location = /contextforge { return 302 /contextforge/admin/; }
     location ^~ /contextforge/ {
         auth_request /_edgez_contextforge_authorize;
         set $edgez_contextforge_backend contextforge:4444;
