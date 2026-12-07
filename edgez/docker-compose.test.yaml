@@ -177,7 +177,7 @@ services:
       websocket: {condition: service_started}
 
   contextforge:
-    image: ghcr.io/edgez-ai/invoice-contextforge:sha-daddbc53bc52803c6a4b7472336e28f838eb3000@sha256:c1cb55961fb07a95ceb9bcab14e6934638127016a0375824cedbe5724eb2e79c
+    image: ghcr.io/edgez-ai/invoice-contextforge:sha-e74156b5f86df1fb6a7f291e5ff96a97fe6a618c@sha256:4f70363b5558717539afd31d1cc79c1e20295d2cdb73caa648d16c166ac6b597
     platform: linux/arm64
     restart: unless-stopped
     environment:
@@ -187,6 +187,7 @@ services:
       APP_DOMAIN: https://ci.example.invalid
       ALLOWED_ORIGINS: '["https://ci.example.invalid"]'
       X_FRAME_OPTIONS: SAMEORIGIN
+      COOKIE_SAMESITE: strict
       MCPGATEWAY_UI_ENABLED: 'true'
       MCPGATEWAY_ADMIN_API_ENABLED: 'true'
       FORWARDED_ALLOW_IPS: '*'

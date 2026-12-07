@@ -74,6 +74,6 @@ r=client.get('/contextforge/tools',headers=authenticated());assert r.status_code
 h={**headers,'Cookie':'jwt_token='+jwt_cookie.value}
 assert client.get('/contextforge/admin',headers=h).status_code == 403
 # A forged proxy identity must also be rejected without ERP session authorization.
-assert client.get('/contextforge/admin',headers={**headers,'X-Authenticated-User':'Administrator'}).status_code == 403
+assert client.get('/contextforge/admin',headers={**headers,'Cookie':'','X-Authenticated-User':'Administrator'}).status_code == 403
 print('Native UI login/assets/tools, same-origin frame policy, Secure path-scoped cookies and ERP session gate passed')
 client.close()
