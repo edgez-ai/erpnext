@@ -4,6 +4,10 @@
 FROM frappe/erpnext:v16.62.0@sha256:d906cbcefffbff20fed95ad461cd6b26d04efcf2b3e0c9d5c52e3d31e0e2505d
 ARG TARGETARCH
 ARG VCS_REF
+USER root
+COPY edgez/contextforge-nginx.py /tmp/contextforge-nginx.py
+RUN python3 /tmp/contextforge-nginx.py && rm /tmp/contextforge-nginx.py
+USER frappe
 ARG ERPNEXT_REVISION=76df2a3f07707d8741862b28f2dfa18078763580
 ARG SOURCE_URL=https://github.com/edgez-ai/erpnext
 LABEL org.opencontainers.image.source="${SOURCE_URL}" \

@@ -1,7 +1,11 @@
 # Small control-only update over the accepted native ARM64 ERP/HR/CRM runtime.
 # Full dependency/frontend rebuilds continue to use edgez/Dockerfile.
-FROM docker.io/jasonhao123/erpnext:sha-cc8674f8954d499381e9cb0ccae951e155416b03@sha256:9f723784384f0ded841e100b54f22b60b65afdfa338ed81a8307daf09004bd0b
+FROM ghcr.io/edgez-ai/erpnext:sha-b87d6cdf1a7feebb66c281294bc5be8f43e623f0@sha256:af3933ebfa1e9e1505692eabbbecba65a15bdfbf68b43eb84079c51a4d5e4fcd
 ARG VCS_REF
+USER root
+COPY edgez/contextforge-nginx.py /tmp/contextforge-nginx.py
+RUN python3 /tmp/contextforge-nginx.py && rm /tmp/contextforge-nginx.py
+USER frappe
 LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
       org.opencontainers.image.revision="${VCS_REF}" \
       ai.edgez.erpnext.revision="${VCS_REF}"

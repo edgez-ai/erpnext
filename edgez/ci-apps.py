@@ -39,14 +39,19 @@ for _ in range(2):
     assert frappe.db.exists("DocType", "CRM Lead")
     assert frappe.db.exists("DocType", "CRM Deal")
     assert frappe.db.exists("Page", "edgez-control")
-    from edgez_control.api import configuration
+    assert frappe.db.exists("Page", "contextforge")
+    from frappe.apps import get_apps
+    assert {"EdgeZ Control", "ContextForge"} <= {a["title"] for a in get_apps()}
+    from edgez_control.api import configuration, authorize_contextforge
+    assert authorize_contextforge()["authorized"]
     assert "gateway_token" not in configuration() and "device_credential" not in configuration()
     frappe.set_user("Guest")
-    try:
-        configuration()
-        raise AssertionError("Guest reached control settings")
-    except frappe.PermissionError:
-        pass
+    for check in (configuration, authorize_contextforge):
+        try:
+            check()
+            raise AssertionError("Guest reached privileged gateway control")
+        except frappe.PermissionError:
+            pass
     frappe.set_user("Administrator")
     assert not frappe.conf.maintenance_mode
     from crm.api import check_app_permission

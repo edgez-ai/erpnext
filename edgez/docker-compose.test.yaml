@@ -176,7 +176,34 @@ services:
       backend: {condition: service_started}
       websocket: {condition: service_started}
 
+  contextforge:
+    image: ghcr.io/edgez-ai/invoice-contextforge:sha-daddbc53bc52803c6a4b7472336e28f838eb3000@sha256:c1cb55961fb07a95ceb9bcab14e6934638127016a0375824cedbe5724eb2e79c
+    platform: linux/arm64
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:////data/contextforge.db
+      GUNICORN_WORKERS: '1'
+      APP_ROOT_PATH: /contextforge
+      APP_DOMAIN: https://ci.example.invalid
+      ALLOWED_ORIGINS: '["https://ci.example.invalid"]'
+      X_FRAME_OPTIONS: SAMEORIGIN
+      FORWARDED_ALLOW_IPS: '*'
+      PLATFORM_ADMIN_EMAIL: admin@example.com
+      AUTH_REQUIRED: 'true'
+      MCP_CLIENT_AUTH_ENABLED: 'true'
+      MCP_REQUIRE_AUTH: 'true'
+    volumes:
+      - contextforge-data:/data
+      # Isolated CI test harness only; never mount ERP secrets in production gateway.
+      - credentials:/run/erpnext-secrets:ro
+    healthcheck:
+      test: [CMD, python3, -c, "import httpx; httpx.get('http://127.0.0.1:4444/health', timeout=5).raise_for_status()"]
+      start_period: 60s
+      interval: 5s
+      retries: 30
+
 volumes:
+  contextforge-data:
   credentials:
   db-data:
   redis-queue-data:

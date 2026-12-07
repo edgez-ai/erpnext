@@ -60,6 +60,9 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-sweden.py:/tmp/ci-sweden.py:ro" \
             create-site /tmp/ci-sweden.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
+            --entrypoint python3 -v "$PWD/edgez/ci-contextforge.py:/tmp/ci-contextforge.py:ro" \
+            contextforge /tmp/ci-contextforge.py
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100
@@ -73,10 +76,12 @@ jobs:
           ERPNEXT_IMAGE: ${{ env.IMAGE }}
           ERPNEXT_PUBLIC_URL: https://ci.example.invalid
       - name: Package image archive
+        if: ${{ !inputs.publish }}
         run: |
           docker save "$IMAGE" | gzip > erpnext-linux-arm64.tar.gz
           shasum -a 256 erpnext-linux-arm64.tar.gz > erpnext-linux-arm64.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !inputs.publish }}
         with:
           name: erpnext-arm64-${{ github.sha }}
           path: |

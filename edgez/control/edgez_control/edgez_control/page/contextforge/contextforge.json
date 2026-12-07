@@ -1,0 +1,13 @@
+{
+  "doctype": "Page",
+  "name": "contextforge",
+  "page_name": "contextforge",
+  "title": "ContextForge",
+  "module": "EdgeZ Control",
+  "standard": "Yes",
+  "roles": [
+    {
+      "role": "System Manager"
+    }
+  ]
+}

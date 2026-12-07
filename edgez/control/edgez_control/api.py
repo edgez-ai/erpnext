@@ -149,3 +149,10 @@ def decide_binding(binding_id, approve, revision):
     return request_json(device_origin(), "/api/integration/decision", doc.get_password("device_credential"),
                         body={"id": binding_id, "approve": str(approve) in ("1", "True", "true"), "revision": int(revision)},
                         certificate=doc.device_certificate)
+
+
+@frappe.whitelist(methods=["GET"])
+def authorize_contextforge():
+    """Nginx auth subrequest: every native UI/API request requires ERP admin access."""
+    require_admin()
+    return {"authorized": True}
