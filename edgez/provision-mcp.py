@@ -78,6 +78,7 @@ try:
  if response.status_code==404:
   response=c.post("/servers",headers=auth,json={"server":{"id":sid,"name":"EdgeZ Finance Read Only","description":"Company-bound invoice and imported bank transaction read tools; no HR, writes or payments","associated_tools":selected},"visibility":"private"})
   response.raise_for_status()
+  assert response.json()["id"]==sid, "Gateway returned a different canonical server ID"
  else:
   response.raise_for_status();server=response.json()
   assert server["name"]=="EdgeZ Finance Read Only" and set(server["associated_tools"])==set(selected)

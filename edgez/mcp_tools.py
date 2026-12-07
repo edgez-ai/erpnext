@@ -1,5 +1,5 @@
 """Public, credential-free MCP tool contract used by provisioning and acceptance."""
-SERVER_ID = "0272fa0f-a3fd-5e64-b428-98a53615960c"
+SERVER_ID = "0272fa0fa3fd5e64b42898a53615960c"
 PUBLIC_PATH = "/mcp/erp"
 PERMISSIONS = ["servers.use", "tools.read", "tools.execute"]
 

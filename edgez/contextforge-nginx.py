@@ -59,7 +59,7 @@ locations = '''
     }
 '''
 anchor='\tlocation /assets {'
-mcp_server_id = '0272fa0f-a3fd-5e64-b428-98a53615960c'
+mcp_server_id = '0272fa0fa3fd5e64b42898a53615960c'
 for route in ('/mcp/erp', '/mcp/erp/'):
     locations += '''
     location = ROUTE {
