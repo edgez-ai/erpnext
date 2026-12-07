@@ -26,6 +26,8 @@ jobs:
           persist-credentials: false
       - name: Test Sweden export
         run: PYTHONPATH=edgez/sweden python3 -m unittest discover -s edgez/sweden/tests -v
+      - name: Test read-only finance boundary
+        run: PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
       - name: Define immutable source tag
         run: echo "IMAGE=ghcr.io/edgez-ai/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Build native ARM64 image from fork source
@@ -63,9 +65,17 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-banking.py:/tmp/ci-banking.py:ro" \
             create-site /tmp/ci-banking.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-finance.py:/tmp/ci-finance.py:ro" \
+            create-site /tmp/ci-finance.py
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
             --entrypoint python3 -v "$PWD/edgez/ci-contextforge.py:/tmp/ci-contextforge.py:ro" \
             contextforge /tmp/ci-contextforge.py
+          python3 edgez/provision-mcp.py --isolated-ci --compose-project invoice-erpnext \
+            --company 'Image Upgrade Acceptance' --credential-output /tmp/edgez-ci-mcp.json
+          python3 -m venv /tmp/edgez-mcp-check
+          /tmp/edgez-mcp-check/bin/pip install httpx==0.28.1
+          /tmp/edgez-mcp-check/bin/python edgez/ci-mcp.py
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100

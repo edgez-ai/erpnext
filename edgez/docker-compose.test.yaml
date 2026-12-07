@@ -193,6 +193,8 @@ services:
       FORWARDED_ALLOW_IPS: '*'
       PLATFORM_ADMIN_EMAIL: admin@example.com
       AUTH_REQUIRED: 'true'
+      # Disposable CI Docker network only; production retains the private-network block.
+      SSRF_ALLOWED_NETWORKS: '["172.16.0.0/12"]'
       MCP_CLIENT_AUTH_ENABLED: 'true'
       MCP_REQUIRE_AUTH: 'true'
     volumes:

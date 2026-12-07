@@ -54,6 +54,28 @@ locations = '''
     }
 '''
 anchor='\tlocation /assets {'
+mcp_server_id = '0272fa0f-a3fd-5e64-b428-98a53615960c'
+for route in ('/mcp/erp', '/mcp/erp/'):
+    locations += '''
+    location = ROUTE {
+        client_max_body_size 1m;
+        set $edgez_mcp_backend contextforge:4444;
+        proxy_pass http://$edgez_mcp_backend/servers/SERVER/mcp/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Cookie "";
+        proxy_set_header X-Authenticated-User "";
+        proxy_set_header X-Forwarded-User "";
+        proxy_set_header X-EdgeZ-AI-Key "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 120s;
+        add_header Cache-Control "no-store" always;
+    }
+'''.replace('ROUTE', route).replace('SERVER', mcp_server_id)
 assert s.count(anchor)==1,'Review upstream nginx template before routing gateway UI'
 s=s.replace(anchor,locations+'\n'+anchor)
 p.write_text(maps+s)
