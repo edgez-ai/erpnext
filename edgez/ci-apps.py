@@ -1,6 +1,8 @@
 """Disposable CI-only upgrade acceptance for the apps baked into this image."""
 from pathlib import Path
+from html.parser import HTMLParser
 import subprocess
+from urllib.request import urlopen
 import frappe
 
 
@@ -42,9 +44,33 @@ for _ in range(2):
     assert check_app_permission() and check_hr_permission()
     frappe.destroy()
 
+class Resources(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "script" and attrs.get("src"):
+            self.urls.add(attrs["src"])
+        if tag == "link" and attrs.get("rel") in ("stylesheet", "modulepreload"):
+            self.urls.add(attrs["href"])
+
+
 for name in ("hrms", "crm"):
     page = Path(f"apps/{name}/{name}/www/{name}.html")
     assert page.exists() and "/assets/" in page.read_text(), f"{name} SPA assets missing"
+    resources = Resources()
+    resources.feed(page.read_text())
+    urls = {url for url in resources.urls if url.startswith(f"/assets/{name}/")}
+    assert any(url.endswith(".js") for url in urls), f"{name} entry script missing"
+    for url in sorted(urls):
+        # Exercise the actual Nginx public path: existing app files alone do not
+        # prove that the image's assets symlinks expose built JS/CSS to browsers.
+        with urlopen("http://frontend:8080" + url, timeout=30) as response:
+            assert response.status == 200, url
+            assert "text/html" not in response.headers.get("Content-Type", ""), url
+            assert response.read(1), url
 backups = list(Path("sites/frontend/private/backups").glob("*.sql.gz"))
 assert backups, "Existing-site upgrade did not retain a database backup"
 print("Image upgrade passed: HRMS/CRM doctypes, retained company/accounts, backup, rerun and SPA assets")

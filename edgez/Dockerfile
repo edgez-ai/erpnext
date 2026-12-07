@@ -45,6 +45,8 @@ RUN python apps/erpnext/edgez/fetch_apps.py \
     && cd ../../.. \
     && test ! -d sites/assets \
     && ln -s ../assets sites/assets \
+    && ln -s /home/frappe/frappe-bench/apps/hrms/hrms/public assets/hrms \
+    && ln -s /home/frappe/frappe-bench/apps/crm/crm/public assets/crm \
     && bench build --app erpnext \
     && bench build --app hrms \
     && bench build --app crm \
