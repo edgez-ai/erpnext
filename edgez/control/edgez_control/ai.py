@@ -12,7 +12,7 @@ METHODS = {"list_invoices", "get_invoice", "list_bank_transactions"}
 
 
 def authenticate():
-    supplied = frappe.get_request_header("X-EdgeZ-AI-Key")
+    supplied = frappe.get_request_header("X-Invoice-AI-Key")
     if not supplied:
         return
     route = getattr(frappe.request, "path", "")

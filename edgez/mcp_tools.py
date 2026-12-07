@@ -19,5 +19,5 @@ def definitions(origin, secret):
         "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 140}} if name == "get_invoice" else window,
                         "required": ["name"] if name == "get_invoice" else [], "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-        "auth_type": "authheaders", "auth_headers": [{"key": "X-EdgeZ-AI-Key", "value": secret}],
+        "auth_type": "authheaders", "auth_headers": [{"key": "X-Invoice-AI-Key", "value": secret}],
         "visibility": "private"} for name, text in descriptions.items()]

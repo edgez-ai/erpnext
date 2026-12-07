@@ -5,7 +5,7 @@ import httpx
 credential=json.loads(Path('/tmp/edgez-ci-mcp.json').read_text())
 base={'Host':'ci.example.invalid','X-Forwarded-Proto':'https',
       'Accept':'application/json, text/event-stream'}
-headers={**base,'Authorization':'Bearer '+credential['token']}
+headers={**base,'X-ContextForge-Key':credential['token']}
 
 
 def message(response):

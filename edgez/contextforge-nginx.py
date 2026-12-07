@@ -4,7 +4,12 @@ from pathlib import Path
 p = Path('/templates/nginx/frappe.conf.template')
 s = p.read_text()
 assert 'location ^~ /contextforge/' not in s
-maps = '''# Only gateway cookies reach the gateway; ERP/Appwrite cookies stay outside.
+maps = '''# App-specific MCP credentials are independent of EdgeZ control-plane authorization.
+map $http_x_contextforge_key $edgez_mcp_authorization {
+    default "Bearer $http_x_contextforge_key";
+    "" $http_authorization;
+}
+# Only gateway cookies reach the gateway; ERP/Appwrite cookies stay outside.
 map $http_upgrade $edgez_contextforge_connection { default upgrade; "" close; }
 map $cookie_sid $edgez_erp_cookie { default "sid=$cookie_sid"; "" ""; }
 map $http_cookie $edgez_gateway_cookie {
@@ -64,11 +69,12 @@ for route in ('/mcp/erp', '/mcp/erp/'):
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
-        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Authorization $edgez_mcp_authorization;
+        proxy_set_header X-ContextForge-Key "";
         proxy_set_header Cookie "";
         proxy_set_header X-Authenticated-User "";
         proxy_set_header X-Forwarded-User "";
-        proxy_set_header X-EdgeZ-AI-Key "";
+        proxy_set_header X-Invoice-AI-Key "";
         proxy_buffering off;
         proxy_cache off;
         proxy_connect_timeout 10s;
