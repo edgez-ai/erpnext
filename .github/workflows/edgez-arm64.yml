@@ -3,11 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the reviewed commit image to Docker Hub
+        description: Publish the reviewed commit image to GHCR
+        type: boolean
+        default: false
+      control_only:
+        description: Reuse the accepted runtime for a Python control-only update
         type: boolean
         default: false
 permissions:
   contents: read
+  packages: write
 concurrency:
   group: edgez-arm64-${{ github.ref }}
   cancel-in-progress: false
@@ -22,12 +27,14 @@ jobs:
       - name: Test Sweden export
         run: PYTHONPATH=edgez/sweden python3 -m unittest discover -s edgez/sweden/tests -v
       - name: Define immutable source tag
-        run: echo "IMAGE=docker.io/jasonhao123/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/edgez-ai/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Build native ARM64 image from fork source
         run: |
           test "$(uname -m)" = aarch64
+          recipe=edgez/Dockerfile
+          if [ "${{ inputs.control_only }}" = true ]; then recipe=edgez/control.Dockerfile; fi
           docker buildx build --platform linux/arm64 --load \
-            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION="$GITHUB_SHA" -f edgez/Dockerfile -t "$IMAGE" .
+            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION="$GITHUB_SHA" -f "$recipe" -t "$IMAGE" .
           test "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = arm64
       - name: Smoke test installed applications and runtime commands
         run: |
@@ -76,12 +83,13 @@ jobs:
             erpnext-linux-arm64.tar.gz
             erpnext-linux-arm64.tar.gz.sha256
           retention-days: 14
-      - name: Log in to the existing Docker Hub publisher
+      - name: Log in to GHCR publisher
         if: inputs.publish
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish only when explicitly selected
         if: inputs.publish
         run: docker push "$IMAGE"

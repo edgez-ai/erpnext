@@ -100,11 +100,11 @@ def gateway_status():
     token = doc.get_password("gateway_token", raise_exception=False)
     if not doc.gateway_enabled or not token:
         return {"connected": False, "state": "not_configured"}
-    version = request_json("http://contextforge:4444", "/version", token)
+    health = request_json("http://contextforge:4444", "/health", token)
     result = request_json("http://contextforge:4444", "/tools", token)
     tools = result if isinstance(result, list) else result.get("tools", [])
     # Never relay auth configurations, headers, upstream URLs or raw responses.
-    return {"connected": True, "version": str(version.get("version", ""))[:64],
+    return {"connected": True, "version": str(health.get("version", ""))[:64],
             "tools": [{"name": str(t.get("name", ""))[:128], "enabled": bool(t.get("enabled", True))} for t in tools[:200]]}
 
 
