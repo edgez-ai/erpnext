@@ -107,6 +107,13 @@ except BaseException as exc:
 finally:
  c.post("/auth/logout",headers=auth);c.close()
 ''',{'tools':definitions(tool_origin,erp['secret']),'server_id':SERVER_ID,'permissions':PERMISSIONS})
+run('backend','''import json,sys,frappe
+frappe.init(site="frontend",sites_path="sites");frappe.connect();frappe.set_user("Administrator")
+try:
+ doc=frappe.get_single("EdgeZ Control Settings");doc.ai_gateway_token=json.load(sys.stdin)["token"]
+ doc.save();frappe.db.commit();print(json.dumps({"saved":True}))
+finally:frappe.destroy()
+''',{'token':result['token']})
 os.umask(0o077)
 with out.open('x') as stream:
     json.dump({**result,'url':origin+'/mcp/erp','expires_at':erp['expires_at']},stream)

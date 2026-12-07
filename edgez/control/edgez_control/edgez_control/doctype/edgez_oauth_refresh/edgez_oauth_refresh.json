@@ -1,0 +1,36 @@
+{
+  "doctype": "DocType",
+  "name": "EdgeZ OAuth Refresh",
+  "module": "EdgeZ Control",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "track_changes": 0,
+  "field_order": [
+    "token_hash",
+    "grant",
+    "used"
+  ],
+  "fields": [
+    {
+      "fieldname": "token_hash",
+      "label": "Token Hash",
+      "fieldtype": "Data",
+      "unique": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "grant",
+      "label": "Grant",
+      "fieldtype": "Link",
+      "options": "EdgeZ OAuth Grant",
+      "reqd": 1
+    },
+    {
+      "fieldname": "used",
+      "label": "Used",
+      "fieldtype": "Check"
+    }
+  ],
+  "permissions": [],
+  "modified": "2026-12-07 22:45:00.000000"
+}

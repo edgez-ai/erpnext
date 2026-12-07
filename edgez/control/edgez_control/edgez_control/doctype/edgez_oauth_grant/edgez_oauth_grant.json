@@ -1,0 +1,108 @@
+{
+  "doctype": "DocType",
+  "name": "EdgeZ OAuth Grant",
+  "module": "EdgeZ Control",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "track_changes": 0,
+  "field_order": [
+    "user",
+    "client_id",
+    "resource",
+    "scope",
+    "redirect_uri",
+    "code_hash",
+    "code_challenge",
+    "code_until",
+    "status",
+    "token_hash",
+    "token_until",
+    "refresh_until",
+    "company"
+  ],
+  "fields": [
+    {
+      "fieldname": "user",
+      "label": "User",
+      "fieldtype": "Link",
+      "options": "User",
+      "reqd": 1
+    },
+    {
+      "fieldname": "client_id",
+      "label": "Client Id",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "resource",
+      "label": "Resource",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "scope",
+      "label": "Scope",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "redirect_uri",
+      "label": "Redirect Uri",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "code_hash",
+      "label": "Code Hash",
+      "fieldtype": "Data",
+      "unique": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "code_challenge",
+      "label": "Code Challenge",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "code_until",
+      "label": "Code Until",
+      "fieldtype": "Datetime",
+      "reqd": 1
+    },
+    {
+      "fieldname": "status",
+      "label": "Status",
+      "fieldtype": "Select",
+      "options": "Code\nActive\nRevoked",
+      "reqd": 1
+    },
+    {
+      "fieldname": "token_hash",
+      "label": "Token Hash",
+      "fieldtype": "Data",
+      "unique": 1
+    },
+    {
+      "fieldname": "token_until",
+      "label": "Token Until",
+      "fieldtype": "Datetime"
+    },
+    {
+      "fieldname": "refresh_until",
+      "label": "Refresh Until",
+      "fieldtype": "Datetime",
+      "reqd": 1
+    },
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "options": "Company",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "modified": "2026-12-07 22:45:00.000000"
+}
