@@ -93,7 +93,8 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
         if result.get('isError'):assert result['_meta']['edgez/retryAfterSeconds']==1
         return not result.get('isError')
     with ThreadPoolExecutor(max_workers=8) as pool:
-        assert any(pool.map(parallel,range(8)))
+        results=list(pool.map(parallel,range(8)))
+        assert any(results)
     denied=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':4,'method':'tools/call','params':{'name':'delete_document','arguments':{}}}))
     assert denied.get('error') or denied.get('result',{}).get('isError')
     client.delete('/mcp/erp',headers=headers)
