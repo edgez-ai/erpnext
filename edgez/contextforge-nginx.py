@@ -18,7 +18,6 @@ locations = '''
     location ^~ /contextforge/ {
         auth_request /_edgez_contextforge_authorize;
         set $edgez_contextforge_backend contextforge:4444;
-        rewrite ^/contextforge(/.*)$ $1 break;
         proxy_pass http://$edgez_contextforge_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

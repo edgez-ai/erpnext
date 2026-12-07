@@ -67,7 +67,7 @@ assets=Assets();assets.feed(r.text)
 local={u for u in assets.urls if u.startswith('/contextforge/static/')}
 assert local,'Native UI static assets must honor the deployment prefix'
 for path in local:
-    response=client.get(path,headers=authenticated());assert response.status_code == 200,path
+    response=client.get(path,headers=authenticated());assert response.status_code == 200,path+' HTTP '+str(response.status_code)
     assert 'text/html' not in response.headers.get('content-type','')
 r=client.get('/contextforge/tools',headers=authenticated());assert r.status_code == 200
 # A gateway browser session alone must never bypass the outer ERP role/session gate.
