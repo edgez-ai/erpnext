@@ -7,6 +7,10 @@ import frappe
 from enable_banking.client import EnableBankingClient
 
 
+def has_app_permission() -> bool:
+	return frappe.session.user != "Guest" and "System Manager" in frappe.get_roles()
+
+
 @frappe.whitelist()
 def test_configuration() -> dict[str, Any]:
 	frappe.only_for("System Manager")

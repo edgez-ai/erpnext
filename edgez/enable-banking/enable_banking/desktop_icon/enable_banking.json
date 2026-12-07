@@ -1,0 +1,14 @@
+{
+ "doctype": "Desktop Icon",
+ "name": "Enable Banking",
+ "label": "Enable Banking",
+ "modified": "2026-12-07 20:00:00.000000",
+ "standard": 1,
+ "app": "enable_banking",
+ "icon_type": "App",
+ "link_type": "External",
+ "link": "/desk/enable-banking/enable-banking-settings",
+ "logo_url": "/assets/enable_banking/banking.svg",
+ "idx": 22,
+ "roles": [{"role": "System Manager"}]
+}

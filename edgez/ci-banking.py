@@ -9,6 +9,19 @@ frappe.init(site='frontend', sites_path='sites')
 frappe.connect()
 frappe.set_user('Administrator')
 assert 'enable_banking' in frappe.get_installed_apps()
+from enable_banking.api import has_app_permission
+from frappe.apps import get_apps
+from frappe.desk.doctype.desktop_icon.desktop_icon import is_icon_permitted
+assert has_app_permission()
+assert 'Enable Banking' in {app['title'] for app in get_apps()}
+icon = frappe.get_doc('Desktop Icon', 'Enable Banking')
+assert icon.link == '/desk/enable-banking/enable-banking-settings'
+assert [row.role for row in icon.roles] == ['System Manager']
+assert is_icon_permitted(icon, frappe._dict(module_sidebars={}), ['System Manager'], None)
+frappe.set_user('Guest')
+assert not has_app_permission()
+assert not is_icon_permitted(icon, frappe._dict(module_sidebars={}), ['System Manager'], None)
+frappe.set_user('Administrator')
 for name in ('Enable Banking Settings', 'Enable Banking Connection', 'Enable Banking Account', 'Enable Banking Authorization'):
     assert frappe.db.exists('DocType', name)
 settings = frappe.get_single('Enable Banking Settings')

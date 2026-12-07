@@ -9,6 +9,12 @@ app_license = "agpl-3.0"
 # ------------------
 
 required_apps = ["erpnext"]
+add_to_apps_screen = [{
+	"name": "enable_banking", "title": "Enable Banking",
+	"logo": "/assets/enable_banking/banking.svg",
+	"route": "/desk/enable-banking/enable-banking-settings",
+	"has_permission": "enable_banking.api.has_app_permission",
+}]
 
 # Each item in the list will be shown as an app in the apps page
 # add_to_apps_screen = [

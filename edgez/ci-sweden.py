@@ -24,6 +24,19 @@ try:
     configured = configure_company(company.name)
     assert configure_company(company.name) == configured
     assert frappe.db.count("Account", {"company": company.name}) > 1000
+    bank_leaf = frappe.get_doc("Account", frappe.db.get_value("Account",
+        {"company": company.name, "account_number": "1930", "is_group": 0}, "name"))
+    bank_parent = frappe.get_doc("Account", bank_leaf.parent_account)
+    assert bank_parent.is_group and bank_parent.account_type == "Bank"
+    # Exercise an existing pre-fix chart and repeated upgrade without new accounts.
+    bank_parent.account_type = ""
+    bank_parent.save()
+    from edgez_sweden.banking import normalize_bank_parents
+    count_before = frappe.db.count("Account", {"company": company.name})
+    normalize_bank_parents()
+    normalize_bank_parents()
+    assert frappe.db.get_value("Account", bank_parent.name, "account_type") == "Bank"
+    assert frappe.db.count("Account", {"company": company.name}) == count_before
     assert frappe.db.exists("Print Format", configured["print_format"])
     assert frappe.db.count("Item Tax Template", {"company": company.name}) >= 3
     for number in ("2611", "2621", "2631", "2641"):
