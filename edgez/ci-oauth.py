@@ -43,6 +43,10 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     r=user.get('/oauth/finance/authorize',params=params);assert r.status_code==200
     csrf=re.search(r'name="csrf_token" value="([^"]+)"',r.text).group(1)
     assert 'No HR, payments' in r.text and '30 days' in r.text
+    policy=r.headers['content-security-policy']
+    assert "form-action 'self' "+CALLBACK in policy
+    Path('/tmp/edgez-browser-policy').mkdir(exist_ok=True)
+    Path('/tmp/edgez-browser-policy/policy.json').write_text(json.dumps({'policy':policy,'callback':CALLBACK}))
     bad=user.post('/oauth/finance/approve',params=params,data={'csrf_token':'wrong'})
     assert bad.status_code in (400,403)
     r=user.post('/oauth/finance/approve',params=params,data={'csrf_token':csrf})
@@ -68,9 +72,28 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     listed=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}}))['result']['tools']
     assert {t['name'] for t in listed}=={'get-invoice','list-invoices','list-bank-transactions'}
     assert all(t['annotations']['readOnlyHint'] and not t['annotations']['destructiveHint'] for t in listed)
+    schemes=[{'type':'oauth2','scopes':['finance.read']}]
+    assert all(t['securitySchemes']==schemes and t['_meta']['securitySchemes']==schemes for t in listed)
+    unauth=client.post('/mcp/erp',headers={'Accept':'application/json, text/event-stream'},json={
+        'jsonrpc':'2.0','id':99,'method':'tools/call','params':{'name':'list-bank-transactions','arguments':{'limit':1}}})
+    linking=message(unauth)['result']
+    assert linking['isError'] and linking['_meta']['mcp/www_authenticate'][0].startswith('Bearer resource_metadata=')
+    assert 'Connect EdgeZ Finance' in linking['content'][0]['text'] and 'structuredContent' not in linking
     for name in ('list-invoices','list-bank-transactions'):
         read=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':name,'arguments':{'limit':1}}}))
         assert not read.get('error') and not read['result'].get('isError'),name
+    # Parallel requests must not exhaust the ERP workers that handle the
+    # gateway's REST callbacks. Busy read results are explicitly retryable.
+    from concurrent.futures import ThreadPoolExecutor
+    def parallel(index):
+        r=client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':100+index,'method':'tools/call',
+            'params':{'name':'list-invoices','arguments':{'limit':1}}})
+        assert r.status_code==200
+        result=message(r)['result']
+        if result.get('isError'):assert result['_meta']['edgez/retryAfterSeconds']==1
+        return not result.get('isError')
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert any(pool.map(parallel,range(8)))
     denied=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':4,'method':'tools/call','params':{'name':'delete_document','arguments':{}}}))
     assert denied.get('error') or denied.get('result',{}).get('isError')
     client.delete('/mcp/erp',headers=headers)

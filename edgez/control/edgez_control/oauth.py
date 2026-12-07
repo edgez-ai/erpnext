@@ -244,7 +244,7 @@ def authorize(**kwargs):
         deny = CALLBACK+'?'+urlencode({'error':'access_denied','state':p['state'],'iss':issuer()})
         company = frappe.get_single('EdgeZ Control Settings').ai_company
         html = '<h1>Connect EdgeZ Finance to ChatGPT?</h1><p>Allow read-only sales invoices and imported bank transactions for '+escape(company)+'.</p><p>No HR, payments, accounting writes or gateway administration. Access lasts up to 30 days and can be revoked.</p><form method="post" action="'+escape(action,quote=True)+'"><input type="hidden" name="csrf_token" value="'+escape(get_csrf_token(),quote=True)+'"><button type="submit">Allow read-only access</button></form><p><a href="'+escape(deny,quote=True)+'">Deny</a></p>'
-        return Response('<!doctype html><meta charset="utf-8"><title>EdgeZ Finance consent</title>'+html,content_type='text/html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'})
+        return Response('<!doctype html><meta charset="utf-8"><title>EdgeZ Finance consent</title>'+html,content_type='text/html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; form-action 'self' "+CALLBACK+"; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'})
     except (ValueError,OAuth2Error):
         return error()
 
@@ -298,20 +298,109 @@ def revoke(**kwargs):
         return error()
 
 
-@frappe.whitelist(allow_guest=True,methods=['GET'])
-def authorize_mcp():
+def connection():
     value = frappe.get_request_header('X-ContextForge-Key') or ''
     if not value.startswith('Bearer '):
-        return error('invalid_token',401)
+        return None,401
     grant = lookup('token_hash',value[7:])
     if (not grant or grant.status != 'Active' or grant.resource != resource() or grant.scope != SCOPE
-        or grant.company != frappe.get_single('EdgeZ Control Settings').ai_company
         or get_datetime(grant.refresh_until) <= now_datetime()
-        or get_datetime(grant.token_until) <= now_datetime() or not permitted(grant.user)):
-        return error('invalid_token',401)
+        or get_datetime(grant.token_until) <= now_datetime()):
+        return None,401
+    if grant.company != frappe.get_single('EdgeZ Control Settings').ai_company or not permitted(grant.user):
+        return None,403
     key = frappe.get_single('EdgeZ Control Settings').get_password('ai_gateway_token',raise_exception=False)
-    if not key:
-        return error('temporarily_unavailable',503)
+    return (key,200) if key else (None,503)
+
+
+def challenge():
+    return 'Bearer resource_metadata="'+origin()+'/.well-known/oauth-protected-resource/mcp/erp", scope="'+SCOPE+'"'
+
+
+@frappe.whitelist(allow_guest=True,methods=['GET'])
+def authorize_mcp():
+    key,status = connection()
+    if status != 200:
+        return error('insufficient_permission' if status==403 else 'invalid_token',status)
     # Frontend hides this response header globally. Only its internal auth_request
     # captures it to reach the private gateway; it never reaches a public client.
     return Response(status=204,headers={'X-EdgeZ-MCP-Authorization':'Bearer '+key,'Cache-Control':'no-store'})
+
+
+@frappe.whitelist(allow_guest=True,methods=['POST'])
+def mcp(**kwargs):
+    """Preserve ContextForge execution, adding the ChatGPT OAuth-linking contract.
+
+    POST responses are finite JSON-RPC responses; GET SSE/DELETE remain on the
+    native, independently authenticated gateway transport. No ERP cookies or
+    OAuth access tokens are forwarded to ContextForge.
+    """
+    import requests
+    from redis.exceptions import RedisError, LockError
+    lease=None
+    acquired=False
+    try:
+        payload = frappe.request.get_json(silent=True)
+        if not isinstance(payload,dict) or payload.get('jsonrpc')!='2.0':
+            return error('invalid_request')
+        method = payload.get('method')
+        if method not in ('initialize','ping','notifications/initialized','notifications/cancelled','tools/list','tools/call'):
+            return response({'jsonrpc':'2.0','id':payload.get('id'),'error':{'code':-32601,'message':'Method not available'}})
+        key,status = connection()
+        if status != 200:
+            if status==401 and method=='tools/call':
+                return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{
+                    'isError':True,'content':[{'type':'text','text':'Connect EdgeZ Finance to sign in and approve read-only invoice and bank access.'}],
+                    '_meta':{'mcp/www_authenticate':[challenge()]}}})
+            return response({'error':'insufficient_permission' if status==403 else 'authentication_required'},status,
+                {'WWW-Authenticate':challenge()} if status==401 else {})
+        names = {'list-invoices','get-invoice','list-bank-transactions'}
+        if method=='tools/call' and (not isinstance(payload.get('params'),dict) or payload['params'].get('name') not in names):
+            return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{'isError':True,'content':[{'type':'text','text':'This connection supports only the three finance read tools.'}]}})
+        if method=='tools/call':
+            # Keep ERP workers available for ContextForge's REST callback into
+            # ERP. Concurrent model calls fail fast rather than occupying every
+            # worker while waiting on that same backend.
+            lease=frappe.cache.lock('edgez-finance-mcp-call',timeout=120)
+            acquired=lease.acquire(blocking=False)
+            if not acquired:
+                return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{'isError':True,
+                    'content':[{'type':'text','text':'Finance read is busy. Retry this read sequentially.'}],
+                    '_meta':{'edgez/retryAfterSeconds':1}}})
+        headers = {'Authorization':'Bearer '+key,'Accept':'application/json, text/event-stream','Content-Type':'application/json'}
+        for name in ('Mcp-Session-Id','MCP-Protocol-Version'):
+            value=frappe.get_request_header(name)
+            if value:headers[name]=value
+        with requests.Session() as session:
+            session.trust_env=False
+            result=session.post('http://contextforge:4444/servers/0272fa0fa3fd5e64b42898a53615960c/mcp/',
+                json=payload,headers=headers,timeout=(5,90),allow_redirects=False)
+        if result.status_code==202 and not result.content:
+            return Response(status=202,headers={'Cache-Control':'no-store'})
+        if result.status_code!=200:
+            return response({'error':'gateway_unavailable'},502)
+        if 'application/json' in result.headers.get('Content-Type',''):
+            data=result.json()
+        else:
+            events=[json.loads(line[5:].strip()) for line in result.text.splitlines() if line.startswith('data:')]
+            responses=[event for event in events if event.get('id')==payload.get('id') and ('result' in event or 'error' in event)]
+            if len(responses)!=1:return response({'error':'invalid_gateway_response'},502)
+            data=responses[0]
+        if not isinstance(data,dict) or data.get('jsonrpc')!='2.0' or data.get('id')!=payload.get('id'):
+            return response({'error':'invalid_gateway_response'},502)
+        if method=='tools/list' and 'result' in data:
+            tools=data['result']['tools']
+            if {t['name'] for t in tools}!=names:return response({'error':'unexpected_gateway_tools'},502)
+            for tool in tools:
+                schemes=[{'type':'oauth2','scopes':[SCOPE]}]
+                tool['securitySchemes']=schemes
+                tool.setdefault('_meta',{})['securitySchemes']=schemes
+        outgoing={}
+        if result.headers.get('Mcp-Session-Id'):outgoing['Mcp-Session-Id']=result.headers['Mcp-Session-Id']
+        return response(data,headers=outgoing)
+    except (ValueError,KeyError,TypeError,requests.RequestException,RedisError):
+        return response({'error':'gateway_unavailable'},502)
+    finally:
+        if acquired:
+            try:lease.release()
+            except RedisError:pass

@@ -73,12 +73,20 @@ jobs:
             contextforge /tmp/ci-contextforge.py
           python3 edgez/provision-mcp.py --isolated-ci --compose-project invoice-erpnext \
             --company 'Image Upgrade Acceptance' --credential-output /tmp/edgez-ci-mcp.json
+          mkdir -p /tmp/edgez-browser-policy
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
             --entrypoint python3 -v "$PWD/edgez/ci-oauth.py:/tmp/ci-oauth.py:ro" \
+            -v /tmp/edgez-browser-policy:/tmp/edgez-browser-policy \
             contextforge /tmp/ci-oauth.py
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-oauth-storage.py:/tmp/ci-oauth-storage.py:ro" \
             create-site /tmp/ci-oauth-storage.py
+      - name: Verify consent callback and blocked origins in Chromium
+        working-directory: edgez/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          node ci-consent-browser.cjs
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100

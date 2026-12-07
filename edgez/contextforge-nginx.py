@@ -69,6 +69,8 @@ for route in ('/mcp/erp', '/mcp/erp/'):
     locations += '''
     location = ROUTE {
         client_max_body_size 1m;
+        error_page 418 = @edgez_mcp_post;
+        if ($request_method = POST) { return 418; }
         set $edgez_mcp_backend contextforge:4444;
         proxy_pass http://$edgez_mcp_backend/servers/SERVER/mcp/;
         proxy_http_version 1.1;
@@ -92,6 +94,20 @@ for route in ('/mcp/erp', '/mcp/erp/'):
     }
 '''.replace('ROUTE', route).replace('SERVER', mcp_server_id)
 locations += """
+    location @edgez_mcp_post {
+        client_max_body_size 1m;
+        rewrite ^ /api/method/edgez_control.oauth.mcp break;
+        proxy_pass http://backend-server;
+        proxy_set_header Host $host;
+        proxy_set_header X-Frappe-Site-Name ${FRAPPE_SITE_NAME_HEADER};
+        proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header X-Auth-Token "";
+        proxy_set_header X-Application-Authorization "";
+        proxy_set_header X-ContextForge-Key $edgez_mcp_authorization;
+        proxy_read_timeout 120s;
+    }
     location = /_edgez_mcp_authorize {
         internal;
         proxy_pass http://backend-server/api/method/edgez_control.oauth.authorize_mcp;
