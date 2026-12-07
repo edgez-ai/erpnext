@@ -1,0 +1,50 @@
+"""Disposable CI-only upgrade acceptance for the apps baked into this image."""
+from pathlib import Path
+import subprocess
+import frappe
+
+
+def connect():
+    frappe.init(site="frontend", sites_path="sites")
+    frappe.connect()
+    frappe.set_user("Administrator")
+
+
+connect()
+assert set(frappe.get_installed_apps()) == {"frappe", "erpnext", "edgez_sweden"}
+from erpnext.setup.setup_wizard.operations.install_fixtures import install
+install(country="Sweden")
+frappe.db.set_value("Currency", "SEK", "enabled", 1)
+company = frappe.get_doc({
+    "doctype": "Company", "company_name": "Image Upgrade Acceptance", "abbr": "IUA",
+    "country": "Sweden", "default_currency": "SEK",
+    "create_chart_of_accounts_based_on": "Standard Template",
+    "chart_of_accounts": "BAS 2024 med Nummer",
+}).insert()
+company_name = company.name
+accounts = frappe.db.count("Account", {"company": company_name})
+assert accounts > 1000
+frappe.db.commit()
+frappe.destroy()
+
+for _ in range(2):
+    subprocess.run(["env/bin/python", "apps/erpnext/edgez/site_apps.py"], check=True)
+    connect()
+    assert {"hrms", "crm", "erpnext", "edgez_sweden"} <= set(frappe.get_installed_apps())
+    assert frappe.db.exists("Company", company_name)
+    assert frappe.db.count("Account", {"company": company_name}) == accounts
+    assert frappe.db.exists("DocType", "Salary Slip")
+    assert frappe.db.exists("DocType", "CRM Lead")
+    assert frappe.db.exists("DocType", "CRM Deal")
+    assert not frappe.conf.maintenance_mode
+    from crm.api import check_app_permission
+    from hrms.hr.utils import check_app_permission as check_hr_permission
+    assert check_app_permission() and check_hr_permission()
+    frappe.destroy()
+
+for name in ("hrms", "crm"):
+    page = Path(f"apps/{name}/{name}/www/{name}.html")
+    assert page.exists() and "/assets/" in page.read_text(), f"{name} SPA assets missing"
+backups = list(Path("sites/frontend/private/backups").glob("*.sql.gz"))
+assert backups, "Existing-site upgrade did not retain a database backup"
+print("Image upgrade passed: HRMS/CRM doctypes, retained company/accounts, backup, rerun and SPA assets")

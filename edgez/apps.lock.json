@@ -1,0 +1,14 @@
+{
+  "hrms": {
+    "version": "16.60.2",
+    "repository": "https://github.com/frappe/hrms",
+    "revision": "81ab63c79fcbc8e0129dd24b9d25c75d9302bafd",
+    "sha256": "825b88adc59de49fd965a36c63f4d8f081a2331cc839a248ef838226617daa6d"
+  },
+  "crm": {
+    "version": "16.7.0",
+    "repository": "https://github.com/frappe/crm",
+    "revision": "8daa5cab2363f87a3de3be240b367eb75b3c61b0",
+    "sha256": "8adc69621160e1c46846067890ed111b625522e07bb81a293a20c6250d08f51f"
+  }
+}

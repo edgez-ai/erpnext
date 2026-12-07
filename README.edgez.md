@@ -116,3 +116,26 @@ the image workflow validates actual MariaDB/Frappe site bootstrap. Full
 business integration (mixed-rate posting and credits), rendered invoice PDF,
 recipient SIE acceptance and the actual Jetson route still require separate
 verification. Passing serializer/domain tests do not claim those checks ran.
+
+## HR and CRM in the image
+
+The image also contains official HRMS 16.60.2 and Frappe CRM 16.7.0, compatible
+with the pinned v16 runtime. `edgez/apps.lock.json` fixes each official source
+commit and archive SHA-256; `fetch_apps.py` verifies them during Docker build.
+Python dependencies, Desk assets and both apps' frontend bundles are built into
+the ARM64 image. No app is fetched or compiled on the Jetson.
+
+The template's create-site job invokes the image-owned `edgez/site_apps.py`.
+Fresh sites install the baked apps. Existing initialized sites enter maintenance,
+retain a database/files backup, install missing apps and migrate before starting
+application workers. The image revision marker makes a repeat run a check;
+failures retain maintenance and the backup. Retry the same reviewed image to
+resume a failed upgrade; a different image is rejected until the prior upgrade
+is finished or restored. Stop frontend, backend, websocket, workers and scheduler
+before upgrading an existing deployment. Keep database and Redis volumes.
+
+After upgrade, HR appears in the app launcher/People workspace; CRM is at `/crm`.
+Existing Frappe permissions remain authoritative. No new staff account, payroll
+transaction, Swedish payroll rules or bank/tax service connection is configured.
+The disposable ARM64 CI upgrades a company with its full BAS chart and checks
+HRMS/CRM doctypes, retained accounts, backup and a repeat run before publishing.

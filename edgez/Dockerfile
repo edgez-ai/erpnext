@@ -9,7 +9,7 @@ ARG SOURCE_URL=https://github.com/edgez-ai/erpnext
 LABEL org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       ai.edgez.erpnext.revision="${ERPNEXT_REVISION}" \
-      org.opencontainers.image.version="16.62.0-edgez-sweden-0.1.0"
+      org.opencontainers.image.version="16.62.0-edgez-sweden-hr-crm-0.2.0"
 # Keep real browser Origin for socket.io: the upstream fixed site header
 # (frontend) otherwise rewrites Origin to https://frontend, failing Frappe's
 # origin-vs-host validation on a custom public domain.
@@ -21,18 +21,32 @@ p = Path('/templates/nginx/frappe.conf.template')
 s = p.read_text()
 old = 'proxy_set_header Origin $proxy_x_forwarded_proto://${FRAPPE_SITE_NAME_HEADER};'
 assert s.count(old) == 1, 'Upstream nginx template changed; review socket.io handling'
-p.write_text(s.replace(old, 'proxy_set_header Origin $http_origin;'))
+s = s.replace(old, 'proxy_set_header Origin $edgez_socket_origin;')
+# Browser polling GETs may omit Origin; use only the verified application host
+# in that case, preserving a supplied foreign Origin so it remains rejected.
+s = 'map $http_origin $edgez_socket_origin {\n    default $http_origin;\n    "" $proxy_x_forwarded_proto://$http_host;\n}\n' + s
+p.write_text(s)
 PYCODE
 USER frappe
 WORKDIR /home/frappe/frappe-bench
 RUN test "$TARGETARCH" = arm64
 COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/sweden/ apps/edgez_sweden/
-RUN env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden \
+RUN python apps/erpnext/edgez/fetch_apps.py \
+    && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision \
+    && env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden \
+    && env/bin/pip install -e apps/hrms -e apps/crm \
     && cd apps/erpnext && yarn install --frozen-lockfile \
-    && cd ../.. \
+    && cd ../hrms && yarn install --frozen-lockfile --ignore-scripts \
+    && cd frontend && yarn install --frozen-lockfile \
+    && cd ../roster && yarn install --frozen-lockfile \
+    && cd ../../crm && yarn install --frozen-lockfile --ignore-scripts \
+    && cd frontend && yarn install --frozen-lockfile \
+    && cd ../../.. \
     && test ! -d sites/assets \
     && ln -s ../assets sites/assets \
     && bench build --app erpnext \
-    && printf 'frappe\nerpnext\nedgez_sweden\n' > sites/apps.txt \
+    && bench build --app hrms \
+    && bench build --app crm \
+    && printf 'frappe\nerpnext\nedgez_sweden\nhrms\ncrm\n' > sites/apps.txt \
     && chmod -R g=u apps/edgez_sweden
