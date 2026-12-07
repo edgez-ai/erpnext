@@ -36,7 +36,7 @@ frappe.destroy()
 for _ in range(2):
     subprocess.run(["env/bin/python", "apps/erpnext/edgez/site_apps.py"], check=True)
     connect()
-    assert {"hrms", "crm", "erpnext", "edgez_sweden", "edgez_control"} <= set(frappe.get_installed_apps())
+    assert {"hrms", "crm", "erpnext", "edgez_sweden", "edgez_control", "edgez_contextforge"} <= set(frappe.get_installed_apps())
     assert frappe.db.exists("Company", company_name)
     assert frappe.db.count("Account", {"company": company_name}) == accounts
     assert frappe.db.exists("DocType", "Salary Slip")
@@ -49,9 +49,11 @@ for _ in range(2):
     from frappe.desk.doctype.desktop_icon.desktop_icon import is_icon_permitted
     icons = [frappe.get_doc("Desktop Icon", title) for title in ("EdgeZ Control", "ContextForge")]
     for icon in icons:
-        assert icon.app == "edgez_control" and [r.role for r in icon.roles] == ["System Manager"]
+        assert icon.app in ("edgez_control", "edgez_contextforge") and [r.role for r in icon.roles] == ["System Manager"]
         assert is_icon_permitted(icon, frappe._dict(module_sidebars={}), ["System Manager"], None)
-    assert icons[1].link == "/desk/edgez-control/contextforge"
+    assert icons[0].app == "edgez_control" and icons[1].app == "edgez_contextforge"
+    assert icons[1].link == "/desk/contextforge"
+    assert frappe.db.get_value("Page", "contextforge", "module") == "ContextForge"
     from edgez_control.api import configuration, authorize_contextforge, launch_contextforge
     assert authorize_contextforge()["authorized"]
     assert "gateway_token" not in configuration() and "device_credential" not in configuration()

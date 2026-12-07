@@ -8,16 +8,19 @@ maps = '''# Only gateway cookies reach the gateway; ERP/Appwrite cookies stay ou
 map $http_upgrade $edgez_contextforge_connection { default upgrade; "" close; }
 map $cookie_sid $edgez_erp_cookie { default "sid=$cookie_sid"; "" ""; }
 map $http_cookie $edgez_gateway_cookie {
-    default "jwt_token=$cookie_jwt_token; access_token=$cookie_access_token; mcpgateway_csrf_token=$cookie_mcpgateway_csrf_token; mcpgateway_ui_hide_sections=$cookie_mcpgateway_ui_hide_sections";
+    default "bff_sid=$cookie_bff_sid; bff_csrf=$cookie_bff_csrf";
 }
 '''
 locations = '''
     # Docker DNS is resolved at request time: gateway downtime cannot stop ERP nginx.
     resolver 127.0.0.11 valid=30s ipv6=off;
-    location = /contextforge { return 302 /contextforge/admin/; }
+    location = /contextforge { return 302 /desk/contextforge; }
+    location = /contextforge/admin { return 302 /desk/contextforge; }
+    location = /contextforge/admin/ { return 302 /desk/contextforge; }
     location ^~ /contextforge/ {
         auth_request /_edgez_contextforge_authorize;
-        set $edgez_contextforge_backend contextforge:4444;
+        set $edgez_contextforge_backend contextforge-ui:3000;
+        rewrite ^/contextforge(/.*)$ $1 break;
         proxy_pass http://$edgez_contextforge_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -33,7 +36,10 @@ locations = '''
         proxy_set_header Connection $edgez_contextforge_connection;
         proxy_buffering off;
         proxy_read_timeout 120s;
-        proxy_redirect off;
+        proxy_cookie_path ~^/(.*)$ /contextforge/$1;
+        proxy_redirect ~^(/.*)$ /contextforge$1;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
     }
     location = /_edgez_contextforge_authorize {
         internal;

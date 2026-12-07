@@ -3,11 +3,11 @@
   "name": "ContextForge",
   "label": "ContextForge",
   "standard": 1,
-  "app": "edgez_control",
+  "app": "edgez_contextforge",
   "icon_type": "App",
   "link_type": "External",
-  "link": "/desk/edgez-control/contextforge",
-  "logo_url": "/assets/edgez_control/contextforge.svg",
+  "link": "/desk/contextforge",
+  "logo_url": "/assets/edgez_contextforge/contextforge.svg",
   "idx": 21,
   "roles": [
     {

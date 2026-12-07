@@ -1,0 +1,10 @@
+[project]
+name = "edgez_contextforge"
+version = "0.1.0"
+description = "Administrator entry for the separate ContextForge React Web UI"
+requires-python = ">=3.14"
+authors = [{name = "EdgeZ"}]
+license = "GPL-3.0-or-later"
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"

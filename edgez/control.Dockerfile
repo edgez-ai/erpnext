@@ -11,4 +11,7 @@ LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
       ai.edgez.erpnext.revision="${VCS_REF}"
 COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
-RUN printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision
+COPY --chown=frappe:0 edgez/contextforge-app/ apps/edgez_contextforge/
+RUN env/bin/pip install --no-deps -e apps/edgez_contextforge \
+    && ln -s /home/frappe/frappe-bench/apps/edgez_contextforge/edgez_contextforge/public assets/edgez_contextforge \
+    && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision
