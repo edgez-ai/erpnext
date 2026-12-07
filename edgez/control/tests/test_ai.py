@@ -11,7 +11,7 @@ class Rejected(Exception):
 
 class FinanceTests(unittest.TestCase):
     def setUp(self):
-        self.settings = Record(ai_company="SE", ai_reader_user="edgez-ai-reader@edgez.invalid",
+        self.settings = Record(ai_company="SE", ai_reader_user="edgez-ai-reader@edgez.ai",
             ai_reader_valid_until=datetime.now()+timedelta(days=1), get_password=lambda *a, **k: "secret")
         self.fake = Record(whitelist=lambda **k: lambda f:f, PermissionError=Rejected,
             AuthenticationError=Rejected, throw=Mock(side_effect=Rejected),
@@ -36,6 +36,11 @@ class FinanceTests(unittest.TestCase):
         with self.assertRaises(Rejected):self.module.authenticate()
         self.fake.get_request_header=lambda *a:'secret'
         self.settings.ai_reader_valid_until=datetime.now()-timedelta(days=1)
+        with self.assertRaises(Rejected):self.module.authenticate()
+        self.fake.set_user.assert_not_called()
+
+    def test_non_ascii_credentials_are_rejected_without_comparison_error(self):
+        self.fake.get_request_header=lambda *a:'\u00e9'
         with self.assertRaises(Rejected):self.module.authenticate()
         self.fake.set_user.assert_not_called()
 

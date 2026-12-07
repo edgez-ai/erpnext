@@ -74,7 +74,7 @@ for route in ('/mcp/erp', '/mcp/erp/'):
         proxy_set_header Cookie "";
         proxy_set_header X-Authenticated-User "";
         proxy_set_header X-Forwarded-User "";
-        proxy_set_header X-Invoice-AI-Key "";
+        proxy_set_header X-Auth-Token "";
         proxy_buffering off;
         proxy_cache off;
         proxy_connect_timeout 10s;

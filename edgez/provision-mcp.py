@@ -79,9 +79,13 @@ try:
   assert server["name"]=="EdgeZ Finance Read Only" and set(server["associated_tools"])==set(selected)
  response=c.post("/tokens",headers=auth,json={"name":"ChatGPT finance read connection","expires_in_days":90,"scope":{"server_id":sid,"permissions":payload["permissions"]}})
  response.raise_for_status();token=response.json()
- limited={"Authorization":"Bearer "+token["access_token"]}
- assert c.get("/tokens",headers=limited).status_code==403
- assert c.post("/servers",headers=limited,json={}).status_code==403
+ try:
+  limited={"Authorization":"Bearer "+token["access_token"]}
+  assert c.get("/tokens",headers=limited).status_code==403
+  assert c.post("/servers",headers=limited,json={}).status_code==403
+ except BaseException:
+  c.delete("/tokens/"+token["token"]["id"],headers=auth).raise_for_status()
+  raise
  print(json.dumps({"token":token["access_token"],"id":token["token"]["id"],"server_id":sid,"tool_count":len(selected)}))
 finally:
  c.post("/auth/logout",headers=auth);c.close()

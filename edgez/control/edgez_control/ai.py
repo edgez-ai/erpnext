@@ -7,12 +7,12 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 ROLE = "EdgeZ AI Reader"
-USER = "edgez-ai-reader@edgez.invalid"
+USER = "edgez-ai-reader@edgez.ai"
 METHODS = {"list_invoices", "get_invoice", "list_bank_transactions"}
 
 
 def authenticate():
-    supplied = frappe.get_request_header("X-Invoice-AI-Key")
+    supplied = frappe.get_request_header("X-Auth-Token")
     if not supplied:
         return
     route = getattr(frappe.request, "path", "")
@@ -22,7 +22,7 @@ def authenticate():
     settings = frappe.get_single("EdgeZ Control Settings")
     expected = settings.get_password("ai_reader_secret", raise_exception=False)
     if (not expected or not isinstance(supplied, str) or len(supplied) > 256
-        or not hmac.compare_digest(supplied, expected)
+        or not supplied.isascii() or not hmac.compare_digest(supplied, expected)
         or not settings.ai_reader_valid_until
         or get_datetime(settings.ai_reader_valid_until) <= now_datetime()):
         raise frappe.AuthenticationError("Invalid or expired finance read credential")
