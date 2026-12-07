@@ -37,7 +37,7 @@ DEFAULT_MAX_TRANSACTION_PAGES = 20
 DEFAULT_MAX_TRANSACTIONS_PER_SYNC = 5000
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def refresh_account_details_and_balances(integration_account: str) -> dict[str, Any]:
 	_require_manager()
 	account = frappe.get_doc(ACCOUNT_DOCTYPE, integration_account)
@@ -45,7 +45,7 @@ def refresh_account_details_and_balances(integration_account: str) -> dict[str, 
 	return refresh_account(account, raise_on_error=True)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def refresh_connection_details_and_balances(connection: str) -> dict[str, Any]:
 	_require_manager()
 	connection_doc = frappe.get_doc(CONNECTION_DOCTYPE, connection)
@@ -53,7 +53,7 @@ def refresh_connection_details_and_balances(connection: str) -> dict[str, Any]:
 	return refresh_connection(connection_doc, fetch_balances=True, raise_on_error=True)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def sync_account_transactions(integration_account: str) -> dict[str, Any]:
 	from enable_banking.tasks import sync_account_now
 
