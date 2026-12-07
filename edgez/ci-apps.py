@@ -14,6 +14,10 @@ def connect():
 
 connect()
 assert set(frappe.get_installed_apps()) == {"frappe", "erpnext", "edgez_sweden"}
+# Exercise the existing icon-grid mode used on Jetson. Fresh Apps-mode sites
+# continue to read the two add_to_apps_screen entries instead.
+frappe.db.set_single_value("Desktop Settings", "desktop_page", "Desktop Icons")
+frappe.clear_cache()
 from erpnext.setup.setup_wizard.operations.install_fixtures import install
 install(country="Sweden")
 frappe.db.set_value("Currency", "SEK", "enabled", 1)
@@ -42,10 +46,18 @@ for _ in range(2):
     assert frappe.db.exists("Page", "contextforge")
     from frappe.apps import get_apps
     assert {"EdgeZ Control", "ContextForge"} <= {a["title"] for a in get_apps()}
+    from frappe.desk.doctype.desktop_icon.desktop_icon import is_icon_permitted
+    icons = [frappe.get_doc("Desktop Icon", title) for title in ("EdgeZ Control", "ContextForge")]
+    for icon in icons:
+        assert icon.app == "edgez_control" and [r.role for r in icon.roles] == ["System Manager"]
+        assert is_icon_permitted(icon, frappe._dict(module_sidebars={}), ["System Manager"], None)
+    assert icons[1].link == "/desk/edgez-control/contextforge"
     from edgez_control.api import configuration, authorize_contextforge, launch_contextforge
     assert authorize_contextforge()["authorized"]
     assert "gateway_token" not in configuration() and "device_credential" not in configuration()
     frappe.set_user("Guest")
+    for icon in icons:
+        assert not is_icon_permitted(icon, frappe._dict(module_sidebars={}), ["System Manager"], None)
     for check in (configuration, authorize_contextforge, launch_contextforge):
         try:
             check()

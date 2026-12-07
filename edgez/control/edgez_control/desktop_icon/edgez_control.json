@@ -1,0 +1,17 @@
+{
+  "doctype": "Desktop Icon",
+  "name": "EdgeZ Control",
+  "label": "EdgeZ Control",
+  "standard": 1,
+  "app": "edgez_control",
+  "icon_type": "App",
+  "link_type": "External",
+  "link": "/desk/edgez-control",
+  "logo_url": "/assets/edgez_control/control.svg",
+  "idx": 20,
+  "roles": [
+    {
+      "role": "System Manager"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "doctype": "Desktop Icon",
+  "name": "ContextForge",
+  "label": "ContextForge",
+  "standard": 1,
+  "app": "edgez_control",
+  "icon_type": "App",
+  "link_type": "External",
+  "link": "/desk/edgez-control/contextforge",
+  "logo_url": "/assets/edgez_control/contextforge.svg",
+  "idx": 21,
+  "roles": [
+    {
+      "role": "System Manager"
+    }
+  ]
+}
