@@ -37,9 +37,10 @@ frappe.destroy()
 # The successor app must take ownership without dropping the existing settings.
 subprocess.run(["bench","--site","frontend","install-app","edgez_control"],check=True)
 connect()
-frappe.get_doc({"doctype":"Page","name":"contextforge","page_name":"contextforge",
-                "title":"ContextForge","module":"EdgeZ Control","standard":"Yes",
-                "roles":[{"role":"System Manager"}]}).insert()
+from frappe.modules.import_file import import_doc
+import_doc({"doctype":"Page","name":"contextforge","page_name":"contextforge",
+            "title":"ContextForge","module":"EdgeZ Control","standard":"Yes",
+            "roles":[{"role":"System Manager"}]},ignore_version=True)
 control=frappe.get_single("EdgeZ Control Settings")
 control.gateway_admin_email="admin@example.com"
 control.gateway_admin_password="Synthetic_CI_managed_password_only_123!"
