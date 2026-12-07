@@ -9,7 +9,7 @@ import httpx
 base = 'http://frontend:8080'
 origin = 'https://ci.example.invalid'
 client = httpx.Client(base_url=base, trust_env=False, timeout=30, follow_redirects=False)
-headers = {'Host':'ci.example.invalid','X-Forwarded-Proto':'https','Origin':origin}
+headers = {'Host':'ci.example.invalid','X-Forwarded-Proto':'https','Origin':origin,'Accept':'text/html','Referer':origin+'/contextforge/admin/'}
 for _ in range(60):
     try:
         if httpx.get('http://contextforge:4444/health',timeout=5).status_code == 200: break
