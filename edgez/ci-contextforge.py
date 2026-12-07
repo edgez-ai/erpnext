@@ -28,7 +28,7 @@ def authenticated():
         if value: values[key]=value
     return {**headers,'Cookie':'; '.join(k+'='+v for k,v in values.items())}
 r=client.get('/contextforge/admin/login',headers=authenticated())
-assert r.status_code == 200
+assert r.status_code == 200, "Native login page HTTP "+str(r.status_code)
 assert "frame-ancestors 'self'" in r.headers.get('content-security-policy','')
 assert 'SAMEORIGIN' in r.headers.get('x-frame-options','')
 csrf=client.cookies.get('mcpgateway_csrf_token');assert csrf

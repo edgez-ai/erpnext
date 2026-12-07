@@ -187,6 +187,8 @@ services:
       APP_DOMAIN: https://ci.example.invalid
       ALLOWED_ORIGINS: '["https://ci.example.invalid"]'
       X_FRAME_OPTIONS: SAMEORIGIN
+      MCPGATEWAY_UI_ENABLED: 'true'
+      MCPGATEWAY_ADMIN_API_ENABLED: 'true'
       FORWARDED_ALLOW_IPS: '*'
       PLATFORM_ADMIN_EMAIL: admin@example.com
       AUTH_REQUIRED: 'true'
