@@ -65,7 +65,8 @@ def detail(name,grant):
         doc.check_permission('read')
         account=frappe.db.get_value('Bank Account',doc.bank_account,
             ['company','is_company_account','disabled'],as_dict=True)
-        if (not account or account.company != grant.company or not account.is_company_account
+        if (doc.get('company') not in (None,'',grant.company)
+            or not account or account.company != grant.company or not account.is_company_account
             or account.disabled or doc.status in ('Pending','Cancelled')):
             raise frappe.PermissionError('Transaction access denied')
         return json.loads(frappe.as_json({field:doc.get(field) for field in FIELDS}))

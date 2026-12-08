@@ -151,4 +151,4 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     assert client.post('/oauth/finance/token',data=second_request).status_code==400
     assert initialize(client,rotated['access_token'])[0].status_code==401
     assert client.post('/oauth/finance/token',data={**refresh,'refresh_token':rotated['refresh_token']}).status_code==400
-print('OAuth/MCP acceptance passed: login+CSRF consent, S256, bound client/redirect/resource/scope, code replay, rotation/revocation, generic ERP/HR/admin denial, exactly three read tools')
+print('OAuth/MCP acceptance passed: login+CSRF consent, S256, bound client/redirect/resource/scope, code replay, rotation/revocation, generic ERP/HR/admin denial, three model-data tools plus private transaction viewer, component-only detail and authenticated resources')

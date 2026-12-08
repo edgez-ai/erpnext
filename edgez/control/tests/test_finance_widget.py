@@ -68,6 +68,15 @@ class WidgetTests(unittest.TestCase):
         self.fake.get_doc.side_effect=Missing
         self.assertEqual(denied,self.call(self.module.DETAIL,{'name':'ACC-BTN-2026-00001'}))
 
+    def test_inconsistent_transaction_company_is_denied(self):
+        self.document.get=lambda field:'OTHER' if field=='company' else None
+        self.assertTrue(self.call(self.module.DETAIL,{'name':'ACC-BTN-2026-00001'})['result']['isError'])
+
+    def test_grant_company_change_is_denied_before_document_read(self):
+        self.grant.company='OTHER'
+        self.assertTrue(self.call(self.module.DETAIL,{'name':'ACC-BTN-2026-00001'})['result']['isError'])
+        self.fake.get_doc.assert_not_called()
+
     def test_render_returns_ids_not_private_data_and_does_not_read_erp(self):
         result=self.call(self.module.VIEW,{'names':['ACC-BTN-2026-00001']})['result']
         self.assertEqual(result['structuredContent']['transaction_ids'],['ACC-BTN-2026-00001'])
