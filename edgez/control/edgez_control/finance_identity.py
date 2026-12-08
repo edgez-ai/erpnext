@@ -9,7 +9,11 @@ import re
 
 import frappe
 
-HEADER='X-Finance-Context'
+# Existing platform allowlisted application-credential header, on the three
+# fixed REST callback routes only. This value is a one-use capability, NEVER
+# the ContextForge management key or the user's OAuth bearer token. MCP ingress
+# separately overwrites this header with its verified application bearer.
+HEADER='X-ContextForge-Key'
 PREFIX='edgez-finance-context:'
 METHODS={'list-invoices','get-invoice','list-bank-transactions'}
 

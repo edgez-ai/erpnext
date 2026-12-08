@@ -182,7 +182,7 @@ services:
     restart: unless-stopped
     environment:
       ENABLE_HEADER_PASSTHROUGH: 'true'
-      DEFAULT_PASSTHROUGH_HEADERS: '["X-Finance-Context"]'
+      DEFAULT_PASSTHROUGH_HEADERS: '["X-ContextForge-Key"]'
       PASSTHROUGH_HEADERS_SOURCE: env
       DATABASE_URL: sqlite:////data/contextforge.db
       GUNICORN_WORKERS: '1'

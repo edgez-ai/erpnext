@@ -25,7 +25,7 @@ class FinanceTests(unittest.TestCase):
             self.module=importlib.import_module('edgez_control.ai')
         self.patcher=patch.object(self.module,'frappe',self.fake);self.patcher.start();self.addCleanup(self.patcher.stop)
         self.consume=Mock(return_value=Record(user='actual@example.invalid',company='SE'))
-        self.identity=patch.dict('sys.modules',{'edgez_control.finance_identity':Record(consume=self.consume,HEADER='X-Finance-Context')})
+        self.identity=patch.dict('sys.modules',{'edgez_control.finance_identity':Record(consume=self.consume,HEADER='X-ContextForge-Key')})
         self.identity.start();self.addCleanup(self.identity.stop)
 
     def test_auth_is_restricted_to_explicit_get_routes(self):

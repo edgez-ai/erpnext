@@ -106,7 +106,7 @@ try:
             for key in ('read','select','write','create','delete','submit','cancel','amend','report','export','import','share','print','email'):
                 setattr(perm,key,int(key in ('read','select')))
             perm.save()
-    reader=frappe.get_doc({'doctype':'User','email':'ci-finance-reader@example.invalid','first_name':'CI Reader',
+    reader=frappe.get_doc({'doctype':'User','email':'ci-finance-reader@example.com','first_name':'CI Reader',
         'enabled':1,'user_type':'System User','send_welcome_email':0,'roles':[{'role':role}]}).insert()
     frappe.get_doc({'doctype':'User Permission','user':reader.name,'allow':'Company','for_value':company,'apply_to_all_doctypes':1}).insert()
     frappe.clear_cache(user=reader.name)
