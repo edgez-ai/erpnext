@@ -26,10 +26,16 @@ try:
     payable=account('CI matching payable','Payable','Liability')
     income=account('CI matching income','Income Account','Income')
     expense=account('CI matching expense','Expense Account','Expense')
+    customer_group=frappe.get_doc({'doctype':'Customer Group','customer_group_name':'CI Matching Customers',
+        'parent_customer_group':'All Customer Groups','is_group':0}).insert()
+    supplier_group=frappe.get_doc({'doctype':'Supplier Group','supplier_group_name':'CI Matching Suppliers',
+        'parent_supplier_group':'All Supplier Groups','is_group':0}).insert()
+    territory=frappe.get_doc({'doctype':'Territory','territory_name':'CI Matching Territory',
+        'parent_territory':'All Territories','is_group':0}).insert()
     customer=frappe.get_doc({'doctype':'Customer','customer_name':'CI Matching Customer','customer_type':'Company',
-        'customer_group':'All Customer Groups','territory':'All Territories',
+        'customer_group':customer_group.name,'territory':territory.name,
         'accounts':[{'company':company,'account':receivable}]}).insert()
-    supplier=frappe.get_doc({'doctype':'Supplier','supplier_name':'CI Matching Supplier','supplier_group':'All Supplier Groups',
+    supplier=frappe.get_doc({'doctype':'Supplier','supplier_name':'CI Matching Supplier','supplier_group':supplier_group.name,
         'supplier_type':'Company','accounts':[{'company':company,'account':payable}]}).insert()
     group=frappe.get_doc({'doctype':'Item Group','item_group_name':'CI Matching Service','parent_item_group':'All Item Groups','is_group':0}).insert()
     item=frappe.get_doc({'doctype':'Item','item_code':'CI-MATCHING-SERVICE','item_name':'CI matching service',
