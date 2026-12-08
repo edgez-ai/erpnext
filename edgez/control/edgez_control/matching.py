@@ -131,7 +131,7 @@ def evidence(bank_doc,row,precision=2):
 def posted_candidates(doc,grant):
     from erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool import get_linked_payments
     start=getdate(doc.date)-timedelta(days=90);end=getdate(doc.date)+timedelta(days=31)
-    rows=get_linked_payments(doc.name,document_types=json.dumps(sorted(VOUCHERS)),from_date=str(start),to_date=str(end))
+    rows=get_linked_payments(doc.name,document_types=[doctype.lower().replace(' ','_') for doctype in sorted(VOUCHERS)],from_date=str(start),to_date=str(end))
     result=[]
     for row in rows:
         if row.get('doctype') not in VOUCHERS or row.get('currency')!=doc.currency:continue
@@ -237,6 +237,16 @@ def apply(preview_id,grant):
         if (result.paid_from_account_currency!=doc.currency or result.paid_to_account_currency!=doc.currency
             or amount(result.paid_amount)!=amount(doc.unallocated_amount) or amount(result.received_amount)!=amount(doc.unallocated_amount)):
             raise frappe.ValidationError('Currency conversion, deductions or discounts require ERP review')
+        references=result.get('references') or []
+        bank_field='paid_to' if amount(doc.deposit)>0 else 'paid_from'
+        if (result.docstatus!=0 or result.company!=grant.company or result.get(bank_field)!=bank.account
+            or not references or any(row.reference_doctype!=document.doctype or row.reference_name!=document.name for row in references)
+            or sum((amount(row.allocated_amount) for row in references),Decimal(0))!=amount(doc.unallocated_amount)
+            or result.get('deductions') or result.get('taxes') or amount(result.difference_amount)!=0):
+            raise frappe.ValidationError('The generated payment requires native ERP review')
+        # The generator selects the company's default Bank Account independently
+        # of its GL-account argument. Bind the actual imported account instead.
+        result.bank_account=bank.name;result.set_bank_account_data()
         result.posting_date=doc.date;result.reference_date=doc.date;result.reference_no=doc.reference_number or doc.name
         result.insert()  # Normal permissions and validations; NEVER submit here.
     operation.status='Applied';operation.result_doctype=result.doctype;operation.result_name=result.name

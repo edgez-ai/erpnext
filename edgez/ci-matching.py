@@ -72,6 +72,7 @@ try:
         preview=matching.prepare({'name':txn,'doctype':'Sales Invoice','document_name':invoice.name,'action':'draft_payment'},writer)
         result=matching.apply(preview['preview_id'],writer)
         assert result['draft'] and frappe.db.get_value('Payment Entry',result['name'],'docstatus')==0
+        assert frappe.db.get_value('Payment Entry',result['name'],'bank_account')==bank.name
         assert frappe.db.count('GL Entry')==gl_before,'Draft posted to ledger'
         assert frappe.db.get_value('Sales Invoice',invoice.name,'outstanding_amount')==42
         assert frappe.db.get_value('Bank Transaction',txn,'unallocated_amount')==42
