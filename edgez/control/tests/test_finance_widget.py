@@ -103,6 +103,13 @@ class WidgetTests(unittest.TestCase):
         self.assertEqual(detail['_meta']['openai/visibility'],'private')
         self.assertTrue(all(tool['annotations']['readOnlyHint'] for tool in self.module.tools()))
 
+    def test_previous_resource_uri_keeps_existing_clients_working(self):
+        old_uri='ui://edgez-finance/transactions-v1.html'
+        with patch.object(self.module.Path,'read_text',return_value='<html>updated viewer</html>'):
+            value=self.module.dispatch({'jsonrpc':'2.0','id':1,'method':'resources/read','params':{'uri':old_uri}},self.grant)
+        self.assertEqual(value['result']['contents'][0]['uri'],old_uri)
+        self.assertEqual(value['result']['contents'][0]['text'],'<html>updated viewer</html>')
+
     def test_detail_module_has_no_inference_network_or_payload_logging(self):
         import inspect
         source=inspect.getsource(self.module)

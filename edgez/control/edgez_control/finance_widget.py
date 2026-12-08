@@ -10,7 +10,8 @@ import re
 
 import frappe
 
-URI = 'ui://edgez-finance/transactions-v1.html'
+URI = 'ui://edgez-finance/transactions-v2.html'
+PREVIOUS_URIS = {'ui://edgez-finance/transactions-v1.html'}
 VIEW = 'show-bank-transactions'
 DETAIL = 'widget-bank-transaction'
 APP = 'finance-transactions'
@@ -118,9 +119,9 @@ def dispatch(payload,grant):
     if method=='resources/list':
         return {**result,'result':{'resources':[{'uri':URI,'name':'Finance transactions','mimeType':'text/html;profile=mcp-app'}]}}
     if method=='resources/read':
-        if params.get('uri')!=URI:
+        if params.get('uri') not in {URI,*PREVIOUS_URIS}:
             return {**result,'error':{'code':-32602,'message':'Resource not available'}}
-        return {**result,'result':{'contents':[{'uri':URI,'mimeType':'text/html;profile=mcp-app',
+        return {**result,'result':{'contents':[{'uri':params['uri'],'mimeType':'text/html;profile=mcp-app',
             'text':Path(__file__).with_name('finance-widget.html').read_text(),
             '_meta':{'ui':{'csp':{'connectDomains':[],'resourceDomains':[]},'prefersBorder':True}}}]}}
     tool=params.get('name')
