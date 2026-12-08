@@ -12,16 +12,17 @@ const server=http.createServer((req,res)=>{
   }
   res.writeHead(200,{'Content-Type':'text/html'});
   res.end(`<!doctype html><script>
-  window.calls=[];window.forwarded=[];window.revoked=false;
+  window.calls=[];window.forwarded=[];window.opened=[];window.revoked=false;
   addEventListener('message',event=>{
     if(event.source!==document.querySelector('iframe').contentWindow)return;
     const m=event.data;
     const reply=result=>event.source.postMessage({jsonrpc:'2.0',id:m.id,result},'*');
-    if(m.method==='ui/initialize')reply({protocolVersion:'2026-01-26',hostInfo:{name:'Synthetic host',version:'1'},hostCapabilities:{serverTools:{}},hostContext:{theme:'light',displayMode:'inline',...(location.search?{'openai/deepLink':{url:'/bank-transactions/ACC-BTN-2'}}:{})}});
+    if(m.method==='ui/initialize')reply({protocolVersion:'2026-01-26',hostInfo:{name:'Synthetic host',version:'1'},hostCapabilities:{serverTools:{},openLinks:{}},hostContext:{theme:'light',displayMode:'inline',...(location.search?{'openai/deepLink':{url:'/bank-transactions/ACC-BTN-2'}}:{})}});
     else if(m.method==='ui/notifications/initialized')event.source.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{content:[],structuredContent:{transaction_ids:['ACC-BTN-1','ACC-BTN-2']}}},'*');
     else if(m.method==='tools/call'){
       window.calls.push(m.params);
-      reply(window.revoked?{isError:true,content:[{type:'text',text:'Connect required'}]}:{content:[],_meta:{'edgez/transaction':{name:m.params.arguments.name,date:'2026-01-02',description:'${privateText}',bank_party_iban:'SYNTHETIC-PRIVATE-ACCOUNT'}}});
+      reply(window.revoked?{isError:true,content:[{type:'text',text:'Connect required'}]}:{content:[],_meta:{'edgez/transaction':{name:m.params.arguments.name,date:'2026-01-02',description:'${privateText}',bank_party_iban:'SYNTHETIC-PRIVATE-ACCOUNT',erp_url:'https://erp.example.invalid/desk/bank-transaction/'+m.params.arguments.name}}});
+    }else if(m.method==='ui/open-link'){window.opened.push(m.params);reply({});
     }else if(['ui/message','ui/update-model-context','sampling/createMessage'].includes(m.method)){window.forwarded.push(m);reply({});}
   });</script><iframe title="Finance transaction viewer" src="/widget" style="width:900px;height:700px"></iframe>`);
 });
@@ -39,6 +40,10 @@ const server=http.createServer((req,res)=>{
     await frame.getByText(privateText,{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.calls.map(({name,arguments:args})=>({name,arguments:args}))),[{name:'widget-bank-transaction',arguments:{name:'ACC-BTN-1'}}]);
     assert.deepEqual(await page.evaluate(()=>window.forwarded),[]);
+    const erpLink=frame.getByRole('link',{name:'Open in ERPNext',exact:true});
+    assert.equal(await erpLink.getAttribute('href'),'https://erp.example.invalid/desk/bank-transaction/ACC-BTN-1');
+    await erpLink.click();
+    assert.deepEqual(await page.evaluate(()=>window.opened),[{url:'https://erp.example.invalid/desk/bank-transaction/ACC-BTN-1'}]);
     await page.evaluate(()=>window.revoked=true);
     await frame.getByRole('button',{name:'Refresh details',exact:true}).click();
     await frame.getByText(/Details unavailable/).waitFor();

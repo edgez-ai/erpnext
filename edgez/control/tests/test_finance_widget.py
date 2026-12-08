@@ -33,6 +33,9 @@ class WidgetTests(unittest.TestCase):
         self.patch=patch.object(self.module,'frappe',self.fake);self.patch.start();self.addCleanup(self.patch.stop)
         self.auth=patch.dict('sys.modules',{'edgez_control.oauth':Record(permitted=lambda user:user==self.grant.user)})
         self.auth.start();self.addCleanup(self.auth.stop)
+        self.utils=patch.dict('sys.modules',{'frappe.utils':Record(get_url_to_form=lambda doctype,name:
+            'https://erp.example.invalid/desk/bank-transaction/'+name)})
+        self.utils.start();self.addCleanup(self.utils.stop)
 
     def call(self,name,args):
         return self.module.dispatch({'jsonrpc':'2.0','id':5,'method':'tools/call',
@@ -43,6 +46,8 @@ class WidgetTests(unittest.TestCase):
         self.assertEqual(result['content'],[])
         self.assertNotIn('structuredContent',result)
         self.assertEqual(result['_meta']['edgez/transaction']['bank_party_iban'],'SE-test')
+        self.assertEqual(result['_meta']['edgez/transaction']['erp_url'],
+            'https://erp.example.invalid/desk/bank-transaction/ACC-BTN-2026-00001')
         self.assertNotIn('private synthetic text',json.dumps({k:v for k,v in result.items() if k!='_meta'}))
         self.document.check_permission.assert_called_once_with('read')
         self.assertEqual(self.fake.session.user,'Guest')
@@ -103,4 +108,17 @@ class WidgetTests(unittest.TestCase):
         source=inspect.getsource(self.module)
         for forbidden in ('import requests','import httpx','ollama:','print(', 'log_error(', 'log_message('):
             self.assertNotIn(forbidden,source)
+
+    def test_existing_bank_tool_gets_links_only_for_sanitized_result_ids(self):
+        value={'content':[{'type':'text','text':json.dumps({'message':{'items':[
+            {'name':'ACC-BTN-2026-00001','bank_account':'[REDACTED]'},
+            {'name':'../../User','description':'ACC-BTN-2026-00002'}]}})}]}
+        original=value['content'][:]
+        self.module.add_list_links(value)
+        self.assertEqual(value['content'],original)
+        self.assertEqual(set(value['structuredContent']['transaction_links']),{'ACC-BTN-2026-00001'})
+        self.fake.get_doc.assert_not_called()
+        denied={'isError':True,'content':original}
+        self.module.add_list_links(denied)
+        self.assertNotIn('structuredContent',denied)
 

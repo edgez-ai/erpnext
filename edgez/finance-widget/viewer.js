@@ -32,7 +32,23 @@ export function startViewer(app,document){
         list.append(node('dt',label),node('dd',String(text)));
       }
       const reload=node('button','Refresh details');reload.type='button';reload.addEventListener('click',()=>load(name));
-      panel.append(heading,list,reload);panel.hidden=false;status.textContent='Read-only • visible only in this widget';
+      panel.append(heading,list,reload);
+      try{
+        const url=new URL(value.erp_url);
+        if(url.protocol==='https:' && !url.username && !url.password && !url.search && !url.hash
+          && (!url.port || url.port==='443') && url.pathname==='/desk/bank-transaction/'+encodeURIComponent(name)){
+          const link=node('a','Open in ERPNext');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+          if(app.getHostCapabilities?.()?.openLinks && typeof app.openLink==='function'){
+            link.addEventListener('click',async event=>{
+              event.preventDefault();
+              try{await app.openLink({url:url.href});}
+              catch{status.textContent='Unable to open ERPNext. You can copy the link and open it in your browser.';}
+            });
+          }
+          panel.append(node('span',' '),link);
+        }
+      }catch{/* An absent or invalid navigation URL must never become a link. */}
+      panel.hidden=false;status.textContent='Read-only • visible only in this widget';
       // Intentionally no ui/message, update-model-context, sampling, analytics,
       // console payload logging, localStorage or network fetch of ERP data.
     }catch{

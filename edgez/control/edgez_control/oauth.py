@@ -414,6 +414,8 @@ def mcp(**kwargs):
                 tool.setdefault('_meta',{})['securitySchemes']=schemes
         if method=='initialize' and isinstance(data.get('result'),dict):
             data['result'].setdefault('capabilities',{})['resources']={}
+        if method=='tools/call' and payload['params']['name']=='list-bank-transactions':
+            finance_widget.add_list_links(data.get('result'))
         outgoing={}
         if result.headers.get('Mcp-Session-Id'):outgoing['Mcp-Session-Id']=result.headers['Mcp-Session-Id']
         return response(data,headers=outgoing)

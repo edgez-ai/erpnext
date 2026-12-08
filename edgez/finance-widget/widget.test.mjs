@@ -54,3 +54,16 @@ test('viewer never forwards private values to model, storage or direct HTTP',asy
   const source=await readFile(new URL('./viewer.js',import.meta.url),'utf8');
   for(const pattern of [/\.sendMessage\(/,/\.updateModelContext\(/,/\.fetch\(/,/\bfetch\(/,/localStorage\./,/console\./])assert.doesNotMatch(source,pattern);
 });
+test('ERP link opens through host without tokens, model messages or unsafe targets',async()=>{
+  const f=fixture();await f.app.connect();const opened=[];
+  f.app.getHostCapabilities=()=>({openLinks:{}});f.app.openLink=async value=>opened.push(value);
+  const good='https://erp.example.invalid/desk/bank-transaction/ACC-BTN-1';
+  for(const url of [good,good+'?token=secret','javascript:alert(1)',good.replace('https:','http:'),good.replace('ACC-BTN-1','ACC-BTN-2')]){
+    f.app.callServerTool=async()=>({_meta:{'edgez/transaction':{name:'ACC-BTN-1',erp_url:url}}});
+    await f.viewer.load('ACC-BTN-1');
+    const link=f.nodes.details.children.find(node=>node.textContent==='Open in ERPNext');
+    assert.equal(Boolean(link),url===good);
+    if(link){assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');await link.events.click({preventDefault(){}});}
+  }
+  assert.deepEqual(opened,[{url:good}]);
+});

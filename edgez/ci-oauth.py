@@ -100,6 +100,11 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     assert private_result['content']==[] and 'structuredContent' not in private_result
     assert private_result['_meta']['edgez/transaction']['description']=='SYNTHETIC-WIDGET-PRIVATE-DETAIL'
     assert private_result['_meta']['edgez/transaction']['bank_party_account_number']=='SYNTHETIC-PRIVATE-ACCOUNT'
+    assert private_result['_meta']['edgez/transaction']['erp_url']=='https://ci.example.invalid/desk/bank-transaction/'+fixture_id
+    compatible=message(widget_call('tools/call',{'name':'list-bank-transactions','arguments':{'date_from':'2026-01-01','date_to':'2026-01-31','limit':100}}))['result']
+    assert not compatible.get('isError')
+    assert fixture_id in compatible['structuredContent']['transaction_links']
+    assert compatible['structuredContent']['transaction_links'][fixture_id].startswith('https://chatgpt.com/plugins/')
     assert 'SYNTHETIC-WIDGET-PRIVATE-DETAIL' not in json.dumps({k:v for k,v in private_result.items() if k!='_meta'})
     unauth=client.post('/mcp/erp',headers={'Accept':'application/json, text/event-stream'},json={
         'jsonrpc':'2.0','id':99,'method':'tools/call','params':{'name':'list-bank-transactions','arguments':{'limit':1}}})

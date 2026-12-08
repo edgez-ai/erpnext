@@ -25,6 +25,35 @@ def valid_name(value):
     return isinstance(value,str) and bool(re.fullmatch(r'ACC-BTN-[A-Za-z0-9._-]{1,120}',value))
 
 
+def transaction_links(names):
+    from urllib.parse import quote
+    return {name:'https://chatgpt.com/plugins/'+PLUGIN+'/app/'+APP+'?path='+
+        quote('/bank-transactions/'+name,safe='') for name in names if valid_name(name)}
+
+
+def add_list_links(result):
+    """Decorate already-masked public results, never fetch or unmask ERP data.
+
+    Existing clients can link IDs without discovering an additional render tool.
+    Only the fixed name field of an actual result item may become a URL.
+    """
+    if not isinstance(result,dict) or result.get('isError'):
+        return
+    candidates=[result.get('structuredContent')]
+    for block in result.get('content',[]):
+        if isinstance(block,dict) and block.get('type')=='text':
+            try:candidates.append(json.loads(block.get('text','')))
+            except (TypeError,ValueError):pass
+    names=[]
+    for candidate in candidates:
+        if not isinstance(candidate,dict):continue
+        for root in (candidate,candidate.get('message')):
+            if not isinstance(root,dict) or not isinstance(root.get('items'),list):continue
+            names.extend(row.get('name') for row in root['items'][:100] if isinstance(row,dict))
+    if isinstance(result.get('structuredContent'),(dict,type(None))):
+        result['structuredContent']={**(result.get('structuredContent') or {}),'transaction_links':transaction_links(names)}
+
+
 def tools():
     annotations={'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':False}
     name={'type':'string','pattern':'^ACC-BTN-[A-Za-z0-9._-]{1,120}$','maxLength':128}
@@ -52,6 +81,7 @@ def handles(method,params):
 def detail(name,grant):
     """No generic ERP doc serialization, token forwarding, model call or payload log."""
     from edgez_control.oauth import permitted
+    from frappe.utils import get_url_to_form
     if not valid_name(name) or not permitted(grant.user):
         raise frappe.PermissionError('Transaction access denied')
     settings=frappe.get_single('EdgeZ Control Settings')
@@ -69,7 +99,11 @@ def detail(name,grant):
             or not account or account.company != grant.company or not account.is_company_account
             or account.disabled or doc.status in ('Pending','Cancelled')):
             raise frappe.PermissionError('Transaction access denied')
-        return json.loads(frappe.as_json({field:doc.get(field) for field in FIELDS}))
+        value=json.loads(frappe.as_json({field:doc.get(field) for field in FIELDS}))
+        # Native document navigation only: no bearer token or private field is
+        # embedded in this URL. ERPNext enforces its normal browser login.
+        value['erp_url']=get_url_to_form('Bank Transaction',name)
+        return value
     finally:
         frappe.set_user(previous)
         frappe.local.form_dict=arguments
@@ -112,8 +146,6 @@ def dispatch(payload,grant):
     else:
         return {**result,'error':{'code':-32602,'message':'Invalid viewer arguments'}}
     # IDs were already model-visible. No ERP detail is fetched during rendering.
-    from urllib.parse import quote
-    links={name:'https://chatgpt.com/plugins/'+PLUGIN+'/app/'+APP+'?path='+
-        quote('/bank-transactions/'+name,safe='') for name in names}
+    links=transaction_links(names)
     return {**result,'result':{'content':[{'type':'text','text':'Transaction viewer ready. Click an ID to view private ERP details.'}],
         'structuredContent':{'transaction_ids':names,'transaction_links':links}}}
