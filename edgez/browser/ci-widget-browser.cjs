@@ -43,6 +43,7 @@ const server=http.createServer((req,res)=>{
     const erpLink=frame.getByRole('link',{name:'Open in ERPNext',exact:true});
     assert.equal(await erpLink.getAttribute('href'),'https://erp.example.invalid/desk/bank-transaction/ACC-BTN-1');
     await erpLink.click();
+    await page.waitForFunction(()=>window.opened.length===1);
     assert.deepEqual(await page.evaluate(()=>window.opened),[{url:'https://erp.example.invalid/desk/bank-transaction/ACC-BTN-1'}]);
     await page.evaluate(()=>window.revoked=true);
     await frame.getByRole('button',{name:'Refresh details',exact:true}).click();
