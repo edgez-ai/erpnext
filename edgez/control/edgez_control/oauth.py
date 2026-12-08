@@ -372,7 +372,7 @@ def mcp(**kwargs):
             return error('gateway_unavailable',503)
         names = {'list-invoices','get-invoice','list-bank-transactions'}
         if method=='tools/call' and (not isinstance(payload.get('params'),dict) or payload['params'].get('name') not in names):
-            return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{'isError':True,'content':[{'type':'text','text':'This connection supports only the three finance read tools.'}]}})
+            return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{'isError':True,'content':[{'type':'text','text':'This connection supports only the registered read-only Finance tools.'}]}})
         if method=='tools/call':
             # Keep ERP workers available for ContextForge's REST callback into
             # ERP. Concurrent model calls fail fast rather than occupying every

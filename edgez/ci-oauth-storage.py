@@ -15,11 +15,11 @@ from unittest.mock import patch
 from frappe.utils import now_datetime
 from edgez_control import oauth
 settings=frappe.get_single('EdgeZ Control Settings')
-base=dict(status='Active',resource=oauth.resource(),scope=oauth.SCOPE,
+base=dict(status='Active',client_id=oauth.CLIENT,resource=oauth.resource(),scope=oauth.SCOPE,
     refresh_until=now_datetime()+timedelta(days=1),token_until=now_datetime()+timedelta(hours=1),
     company=settings.ai_company,user='Administrator')
 with patch.object(frappe,'get_request_header',return_value='Bearer synthetic-boundary-test'):
-    for changes,expected in [({},200),({'status':'Revoked'},401),
+    for changes,expected in [({},200),({'status':'Revoked'},401),({'client_id':'another-client'},401),
         ({'resource':'https://other.invalid/mcp'},401),({'token_until':now_datetime()-timedelta(seconds=1)},401),
         ({'refresh_until':now_datetime()-timedelta(seconds=1)},401),({'user':'Guest'},403),
         ({'company':'Unassigned Company'},403)]:
@@ -28,7 +28,8 @@ with patch.object(frappe,'get_request_header',return_value='Bearer synthetic-bou
 payload={'jsonrpc':'2.0','id':99,'method':'tools/call','params':{'name':'list-bank-transactions','arguments':{'limit':1}}}
 with patch.object(frappe,'request',SimpleNamespace(get_json=lambda **kw:payload)):
     for status in (401,403,503):
-        with patch.object(oauth,'connection',return_value=(None,status)):
+        with patch.object(oauth,'active_grant',return_value=(SimpleNamespace(**base),200) if status==503 else (None,status)), \
+             patch.object(oauth,'connection',return_value=(None,status)):
             reply=oauth.mcp();body=reply.get_json()
             if status==401:
                 assert reply.status_code==200 and body['result']['isError']
@@ -37,5 +38,15 @@ with patch.object(frappe,'request',SimpleNamespace(get_json=lambda **kw:payload)
             else:
                 assert reply.status_code==status and 'result' not in body
                 assert 'WWW-Authenticate' not in reply.headers
+# Component reads must not require a gateway key or enter its model pipeline.
+payload={'jsonrpc':'2.0','id':100,'method':'tools/call','params':{'name':'widget-bank-transaction','arguments':{'name':'ACC-BTN-2026-00001'}}}
+from edgez_control import finance_widget
+with patch.object(frappe,'request',SimpleNamespace(get_json=lambda **kw:payload)), \
+     patch.object(oauth,'active_grant',return_value=(SimpleNamespace(**base),200)), \
+     patch.object(oauth,'connection',side_effect=AssertionError('Widget reached gateway credential lookup')), \
+     patch.object(finance_widget,'detail',return_value={'name':'ACC-BTN-2026-00001','description':'SYNTHETIC-PRIVATE-DETAIL'}):
+    body=oauth.mcp().get_json()['result']
+    assert body['content']==[] and 'structuredContent' not in body
+    assert body['_meta']['edgez/transaction']['description']=='SYNTHETIC-PRIVATE-DETAIL'
 frappe.destroy()
 print('OAuth storage verified: digest-only codes/access/refresh, no general ERP bearer tokens, both grants revoked')
