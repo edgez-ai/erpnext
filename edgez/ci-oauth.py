@@ -70,12 +70,14 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     if r.headers.get('mcp-session-id'):headers['Mcp-Session-Id']=r.headers['mcp-session-id']
     client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','method':'notifications/initialized'})
     listed=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}}))['result']['tools']
-    assert {t['name'] for t in listed}=={'get-invoice','list-invoices','list-bank-transactions','show-bank-transactions','widget-bank-transaction','finance-transactions'}
+    assert {t['name'] for t in listed}=={'get-invoice','list-invoices','list-bank-transactions','show-bank-transactions','widget-bank-transaction','finance-transactions','find-invoice-matches','widget-invoice-matches','widget-prepare-bank-match','widget-apply-bank-match'}
     private=next(t for t in listed if t['name']=='widget-bank-transaction')
     assert private['_meta']['ui']['visibility']==['app'] and private['_meta']['openai/visibility']=='private'
-    assert all(t['annotations']['readOnlyHint'] and not t['annotations']['destructiveHint'] for t in listed)
+    assert all(not t['annotations']['destructiveHint'] for t in listed)
+    assert {t['name'] for t in listed if not t['annotations']['readOnlyHint']}=={'widget-prepare-bank-match','widget-apply-bank-match'}
     schemes=[{'type':'oauth2','scopes':['finance.read']}]
-    assert all(t['securitySchemes']==schemes and t['_meta']['securitySchemes']==schemes for t in listed)
+    assert all(t['securitySchemes']==t['_meta']['securitySchemes'] for t in listed)
+    assert all(t['securitySchemes']==schemes for t in listed if t['name'] not in {'widget-invoice-matches','widget-prepare-bank-match','widget-apply-bank-match'})
     def widget_call(method,params,auth=headers):
         return client.post('/mcp/erp',headers=auth,json={'jsonrpc':'2.0','id':80,'method':method,'params':params})
     resources=message(widget_call('resources/list',{}))['result']['resources']
@@ -101,6 +103,10 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     assert private_result['_meta']['edgez/transaction']['description']=='SYNTHETIC-WIDGET-PRIVATE-DETAIL'
     assert private_result['_meta']['edgez/transaction']['bank_party_account_number']=='SYNTHETIC-PRIVATE-ACCOUNT'
     assert private_result['_meta']['edgez/transaction']['erp_url']=='https://ci.example.invalid/desk/bank-transaction/'+fixture_id
+    no_write=message(widget_call('tools/call',{'name':'widget-apply-bank-match','arguments':{'preview_id':'a'*48,'confirmed':True}}))['result']
+    assert no_write['isError'] and 'finance.reconcile' in no_write['_meta']['mcp/www_authenticate'][0]
+    no_search=message(widget_call('tools/call',{'name':'widget-invoice-matches','arguments':{'name':fixture_id}}))['result']
+    assert no_search['isError'] and 'finance.reconcile' in no_search['_meta']['mcp/www_authenticate'][0]
     compatible=message(widget_call('tools/call',{'name':'list-bank-transactions','arguments':{'date_from':'2026-01-01','date_to':'2026-01-31','limit':100}}))['result']
     assert not compatible.get('isError')
     assert fixture_id in compatible['structuredContent']['transaction_links']
@@ -132,6 +138,7 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     client.delete('/mcp/erp',headers=headers)
     refresh={'client_id':CLIENT,'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'resource':RESOURCE}
     assert client.post('/oauth/finance/token',data={**refresh,'scope':'all'}).status_code==400
+    assert client.post('/oauth/finance/token',data={**refresh,'scope':'finance.read finance.reconcile'}).status_code==400
     r=client.post('/oauth/finance/token',data=refresh);assert r.status_code==200,('refresh',r.status_code,r.json().get('error'))
     renewed=r.json();assert renewed['refresh_token']!=tokens['refresh_token'] and renewed['access_token']!=token
     assert initialize(client,token)[0].status_code==401
@@ -156,4 +163,21 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     assert client.post('/oauth/finance/token',data=second_request).status_code==400
     assert initialize(client,rotated['access_token'])[0].status_code==401
     assert client.post('/oauth/finance/token',data={**refresh,'refresh_token':rotated['refresh_token']}).status_code==400
+    # New consent, not refresh escalation, is required for matching.
+    full={**params,'scope':'finance.read finance.reconcile'}
+    consent=user.get('/oauth/finance/authorize',params=full)
+    assert consent.status_code==200 and 'Allow matching and draft payments' in consent.text
+    approved=user.post('/oauth/finance/approve',params=full,data={'csrf_token':csrf})
+    assert approved.status_code==302
+    code=parse_qs(urlsplit(approved.headers['location']).query)['code'][0]
+    issued=client.post('/oauth/finance/token',data={**data,'code':code})
+    assert issued.status_code==200
+    matching_token=issued.json()
+    assert set(matching_token['scope'].split())=={'finance.read','finance.reconcile'}
+    assert client.post('/oauth/finance/token',data={**refresh,'refresh_token':matching_token['refresh_token'],'scope':'finance.read'}).status_code==400
+    allowed=message(widget_call('tools/call',{'name':'widget-invoice-matches','arguments':{'name':fixture_id}},
+        {'Authorization':'Bearer '+matching_token['access_token']}))['result']
+    assert not allowed.get('isError') and allowed['content']==[] and 'structuredContent' not in allowed
+    assert allowed['_meta']['edgez/matching']['matching_enabled']
+    assert client.post('/oauth/finance/revoke',data={'client_id':CLIENT,'token':matching_token['access_token']}).status_code==200
 print('OAuth/MCP acceptance passed: login+CSRF consent, S256, bound client/redirect/resource/scope, code replay, rotation/revocation, generic ERP/HR/admin denial, three model-data tools plus private transaction viewer, component-only detail and authenticated resources')

@@ -28,17 +28,22 @@ def authenticate():
         raise frappe.AuthenticationError("Invalid or expired finance read credential")
     if settings.ai_reader_user != USER or not frappe.db.get_value("User", USER, "enabled"):
         raise frappe.AuthenticationError("Finance reader is disabled")
+    from edgez_control.finance_identity import consume,HEADER
+    arguments=frappe.local.form_dict
+    grant=consume(frappe.get_request_header(HEADER),route.rsplit('.',1)[-1].replace('_','-'),arguments)
     # set_user clears form_dict; preserve the already parsed request arguments,
     # as Frappe's own API-key authentication does.
     arguments = frappe.local.form_dict
-    frappe.set_user(USER)
+    frappe.set_user(grant.user)
     frappe.local.form_dict = arguments
+    frappe.local.edgez_finance_user=grant.user
+    frappe.local.edgez_finance_company=grant.company
 
 
 def company():
     settings = frappe.get_single("EdgeZ Control Settings")
-    if (frappe.session.user != USER or ROLE not in frappe.get_roles()
-        or not settings.ai_company or settings.ai_reader_user != USER):
+    if (frappe.session.user != getattr(frappe.local,'edgez_finance_user',None)
+        or not settings.ai_company or settings.ai_company!=getattr(frappe.local,'edgez_finance_company',None)):
         raise frappe.PermissionError("Finance read access required")
     return settings.ai_company
 

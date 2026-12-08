@@ -1,0 +1,120 @@
+{
+  "doctype": "DocType",
+  "name": "EdgeZ Finance Operation",
+  "module": "EdgeZ Control",
+  "autoname": "field:operation_id",
+  "engine": "InnoDB",
+  "track_changes": 0,
+  "field_order": [
+    "operation_id",
+    "user",
+    "company",
+    "grant",
+    "bank_transaction",
+    "target_doctype",
+    "target_name",
+    "action",
+    "fingerprint",
+    "expires_at",
+    "status",
+    "result_doctype",
+    "result_name"
+  ],
+  "fields": [
+    {
+      "fieldname": "operation_id",
+      "label": "Operation Id",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "user",
+      "label": "User",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Company"
+    },
+    {
+      "fieldname": "grant",
+      "label": "Grant",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "EdgeZ OAuth Grant"
+    },
+    {
+      "fieldname": "bank_transaction",
+      "label": "Bank Transaction",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Bank Transaction"
+    },
+    {
+      "fieldname": "target_doctype",
+      "label": "Target Doctype",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "DocType"
+    },
+    {
+      "fieldname": "target_name",
+      "label": "Target Name",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "action",
+      "label": "Action",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "reconcile\ndraft_payment"
+    },
+    {
+      "fieldname": "fingerprint",
+      "label": "Fingerprint",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "expires_at",
+      "label": "Expires At",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "status",
+      "label": "Status",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Preview\nApplied"
+    },
+    {
+      "fieldname": "result_doctype",
+      "label": "Result Doctype",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "DocType"
+    },
+    {
+      "fieldname": "result_name",
+      "label": "Result Name",
+      "fieldtype": "Data",
+      "read_only": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ],
+  "allow_rename": 0
+}

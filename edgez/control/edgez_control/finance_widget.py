@@ -10,8 +10,8 @@ import re
 
 import frappe
 
-URI = 'ui://edgez-finance/transactions-v2.html'
-PREVIOUS_URIS = {'ui://edgez-finance/transactions-v1.html'}
+URI = 'ui://edgez-finance/transactions-v3.html'
+PREVIOUS_URIS = {'ui://edgez-finance/transactions-v1.html','ui://edgez-finance/transactions-v2.html'}
 VIEW = 'show-bank-transactions'
 DETAIL = 'widget-bank-transaction'
 APP = 'finance-transactions'

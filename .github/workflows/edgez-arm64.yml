@@ -87,6 +87,9 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-oauth-storage.py:/tmp/ci-oauth-storage.py:ro" \
             create-site /tmp/ci-oauth-storage.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-matching.py:/tmp/ci-matching.py:ro" \
+            create-site /tmp/ci-matching.py
       - name: Verify consent callback and blocked origins in Chromium
         working-directory: edgez/browser
         run: |

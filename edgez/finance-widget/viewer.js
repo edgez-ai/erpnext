@@ -1,3 +1,4 @@
+import {mountMatching} from './matching.js';
 const validId=value=>typeof value==='string' && /^ACC-BTN-[A-Za-z0-9._-]{1,120}$/.test(value);
 const fields=[['name','Transaction ID'],['date','Date'],['status','Status'],['currency','Currency'],['deposit','Deposit'],['withdrawal','Withdrawal'],['allocated_amount','Allocated'],['unallocated_amount','Unallocated'],['description','Description'],['reference_number','Reference'],['bank_account','Bank account'],['bank_party_name','Counterparty'],['bank_party_account_number','Counterparty account'],['bank_party_iban','Counterparty IBAN'],['transaction_type','Transaction type'],['included_fee','Included fee'],['excluded_fee','Excluded fee']];
 
@@ -48,6 +49,7 @@ export function startViewer(app,document){
           panel.append(node('span',' '),link);
         }
       }catch{/* An absent or invalid navigation URL must never become a link. */}
+      mountMatching(panel,app,name,document);
       panel.hidden=false;status.textContent='Read-only • visible only in this widget';
       // Intentionally no ui/message, update-model-context, sampling, analytics,
       // console payload logging, localStorage or network fetch of ERP data.

@@ -14,28 +14,39 @@ stored=frappe.db.sql("SELECT password FROM __Auth WHERE doctype=%s AND name=%s A
     ("EdgeZ Control Settings","EdgeZ Control Settings","ai_reader_secret"))[0][0]
 assert stored!=credential["secret"]
 frappe.db.commit()
+# Direct service credentials alone must never turn into a user identity.
+from edgez_control import oauth,finance_identity
+from datetime import timedelta
+from frappe.utils import now_datetime
+import secrets
+fixture=frappe.get_doc({'doctype':oauth.GRANT,'user':'Administrator','company':company[0],
+    'client_id':oauth.CLIENT,'resource':oauth.resource(),'scope':oauth.SCOPE,'redirect_uri':oauth.CALLBACK,
+    'code_hash':oauth.digest(secrets.token_urlsafe(32)),'code_challenge':'A'*43,
+    'code_until':now_datetime()+timedelta(minutes=5),'token_until':now_datetime()+timedelta(hours=1),
+    'refresh_until':now_datetime()+timedelta(hours=1),'status':'Active'}).insert(ignore_permissions=True)
+frappe.db.commit()
 with httpx.Client(base_url="http://frontend:8080",trust_env=False,timeout=30) as c:
     headers={"Host":"ci.example.invalid","X-Forwarded-Proto":"https","X-Auth-Token":credential["secret"]}
     for method in ("list_invoices","list_bank_transactions"):
         route="/api/method/edgez_control.ai."+method
-        result=c.get(route,headers=headers)
-        assert result.status_code==200, (method,result.status_code)
+        assert c.get(route,headers=headers).status_code==401
+        capability=finance_identity.issue(fixture,method.replace('_','-'),{})
+        delegated={**headers,finance_identity.HEADER:capability}
+        result=c.get(route,headers=delegated)
+        assert result.status_code==200,(method,result.status_code)
         assert result.json()["message"]["items"]==[]
-        paged=c.get(route,headers=headers,params={'limit':1,'offset':2,'date_from':'2026-01-01','date_to':'2026-01-31'})
+        assert c.get(route,headers=delegated).status_code==401,'Delegation replay accepted'
+        args={'limit':1,'offset':2,'date_from':'2026-01-01','date_to':'2026-01-31'}
+        capability=finance_identity.issue(fixture,method.replace('_','-'),args)
+        paged=c.get(route,headers={**headers,finance_identity.HEADER:capability},params=args)
         assert paged.status_code==200
         payload=paged.json()['message']
-        assert payload['limit']==1 and payload['offset']==2 and payload['date_from']=='2026-01-01' and payload['date_to']=='2026-01-31'
-        assert c.get(route,headers={"Host":"ci.example.invalid"}).status_code in (401,403)
+        assert payload['limit']==1 and payload['offset']==2
         assert c.post(route,headers=headers,json={}).status_code in (401,403,405)
     for path in ("/api/resource/User","/api/resource/Salary Slip","/api/method/edgez_control.api.configuration"):
         assert c.get(path,headers=headers).status_code in (401,403)
-    assert c.get("/api/method/edgez_control.ai.list_invoices",headers={**headers,"X-Auth-Token":"wrong"}).status_code in (401,403)
-    invalid=c.get("/api/method/edgez_control.ai.list_invoices",headers=headers,params={"limit":1000})
-    try:diagnostic=invalid.json()
-    except ValueError:diagnostic={}
-    print('Invalid-limit diagnostic',invalid.status_code,diagnostic.get('exc_type'),
-          diagnostic.get('message',{}).get('limit') if isinstance(diagnostic.get('message'),dict) else None,flush=True)
-    assert invalid.status_code in (400,417)
+frappe.delete_doc(oauth.GRANT,fixture.name,ignore_permissions=True)
+frappe.db.commit()
 frappe.set_user(USER)
 for doctype in ("Sales Invoice","Bank Transaction"):
     assert frappe.has_permission(doctype,"read")

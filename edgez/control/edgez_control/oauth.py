@@ -20,6 +20,8 @@ from werkzeug.wrappers import Response
 
 CLIENT = 'edgez-finance-chatgpt'
 SCOPE = 'finance.read'
+RECONCILE_SCOPE = 'finance.reconcile'
+SCOPES = {SCOPE,RECONCILE_SCOPE}
 CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect'
 GRANT = 'EdgeZ OAuth Grant'
 REFRESH = 'EdgeZ OAuth Refresh'
@@ -48,8 +50,13 @@ def digest(value):
 def permitted(user):
     settings = frappe.get_single('EdgeZ Control Settings')
     return bool(user != 'Guest' and frappe.db.get_value('User', user, 'enabled')
-        and 'System Manager' in frappe.get_roles(user) and settings.ai_company
+        and settings.ai_company
         and frappe.has_permission('Company', 'read', doc=settings.ai_company, user=user))
+
+
+def granted_scopes(value):
+    values=set(str(value or '').split())
+    return values if SCOPE in values and values<=SCOPES else set()
 
 
 def response(value, status=200, headers=None):
@@ -82,7 +89,7 @@ def bound(p):
 def authorization_params():
     p = params()
     if (not bound(p) or p.get('redirect_uri') != CALLBACK or p.get('response_type') != 'code'
-        or p.get('scope', SCOPE) != SCOPE or p.get('code_challenge_method') != 'S256'
+        or not granted_scopes(p.get('scope', SCOPE)) or p.get('code_challenge_method') != 'S256'
         or not re.fullmatch(r'[A-Za-z0-9_-]{43}', p.get('code_challenge',''))
         or not p.get('state')):
         raise ValueError('Unsupported OAuth request')
@@ -133,7 +140,7 @@ class Validator(RequestValidator):
         return [SCOPE]
 
     def validate_scopes(self, client_id, scopes, client, request, *args, **kwargs):
-        return client_id == CLIENT and set(scopes) == {SCOPE}
+        return client_id == CLIENT and bool(granted_scopes(' '.join(scopes)))
 
     def is_pkce_required(self, client_id, request):
         return True
@@ -141,7 +148,7 @@ class Validator(RequestValidator):
     def save_authorization_code(self, client_id, code, request, *args, **kwargs):
         assert permitted(request.user)
         frappe.get_doc({'doctype':GRANT,'user':request.user,'client_id':CLIENT,'resource':resource(),
-            'scope':SCOPE,'company':frappe.get_single('EdgeZ Control Settings').ai_company,'redirect_uri':request.redirect_uri,'code_hash':digest(code['code']),
+            'scope':' '.join(sorted(request.scopes)),'company':frappe.get_single('EdgeZ Control Settings').ai_company,'redirect_uri':request.redirect_uri,'code_hash':digest(code['code']),
             'code_challenge':request.code_challenge,'code_until':now_datetime()+timedelta(minutes=5),
             'status':'Code','refresh_until':now_datetime()+timedelta(days=30)}).insert(ignore_permissions=True)
 
@@ -151,7 +158,7 @@ class Validator(RequestValidator):
             or grant.resource != resource() or grant.company != frappe.get_single('EdgeZ Control Settings').ai_company
             or get_datetime(grant.code_until) <= now_datetime() or not permitted(grant.user)):
             return False
-        request.user,request.scopes,request.edgez_grant = grant.user,[SCOPE],grant.name
+        request.user,request.scopes,request.edgez_grant = grant.user,grant.scope.split(),grant.name
         return True
 
     def get_code_challenge(self, code, request):
@@ -198,7 +205,12 @@ class Validator(RequestValidator):
         return True
 
     def get_original_scopes(self, refresh_token, request, *args, **kwargs):
-        return [SCOPE]
+        return frappe.get_doc(GRANT,request.edgez_grant).scope.split()
+
+    def is_within_original_scope(self, request_scopes, refresh_token, request, *args, **kwargs):
+        # A grant has one active access-token hash. Do not claim a downscoped
+        # token while retaining broader authority in its persisted grant row.
+        return set(request_scopes)==set(self.get_original_scopes(refresh_token,request))
 
     def save_bearer_token(self, token, request, *args, **kwargs):
         grant = frappe.get_doc(GRANT,request.edgez_grant)
@@ -219,14 +231,14 @@ def server():
 def metadata():
     return response({'issuer':issuer(),'authorization_endpoint':issuer()+'/authorize','token_endpoint':issuer()+'/token',
         'revocation_endpoint':issuer()+'/revoke','response_types_supported':['code'],
-        'grant_types_supported':['authorization_code','refresh_token'],'scopes_supported':[SCOPE],
+        'grant_types_supported':['authorization_code','refresh_token'],'scopes_supported':sorted(SCOPES),
         'code_challenge_methods_supported':['S256'],'token_endpoint_auth_methods_supported':['none'],
         'authorization_response_iss_parameter_supported':True})
 
 
 @frappe.whitelist(allow_guest=True,methods=['GET'])
 def protected_resource():
-    return response({'resource':resource(),'authorization_servers':[issuer()],'scopes_supported':[SCOPE],
+    return response({'resource':resource(),'authorization_servers':[issuer()],'scopes_supported':sorted(SCOPES),
         'bearer_methods_supported':['header']})
 
 
@@ -243,7 +255,10 @@ def authorize(**kwargs):
         action = '/oauth/finance/approve?'+urlencode(p)
         deny = CALLBACK+'?'+urlencode({'error':'access_denied','state':p['state'],'iss':issuer()})
         company = frappe.get_single('EdgeZ Control Settings').ai_company
-        html = '<h1>Connect EdgeZ Finance to ChatGPT?</h1><p>Allow read-only sales invoices and imported bank transactions for '+escape(company)+'.</p><p>No HR, payments, accounting writes or gateway administration. Access lasts up to 30 days and can be revoked.</p><form method="post" action="'+escape(action,quote=True)+'"><input type="hidden" name="csrf_token" value="'+escape(get_csrf_token(),quote=True)+'"><button type="submit">Allow read-only access</button></form><p><a href="'+escape(deny,quote=True)+'">Deny</a></p>'
+        writing=RECONCILE_SCOPE in granted_scopes(p.get('scope',SCOPE))
+        summary=('Read invoices, customers/suppliers and bank transactions; create draft payments and reconcile existing posted vouchers, subject to your ERP permissions.' if writing else 'Allow read-only sales invoices and imported bank transactions')
+        exclusions=('No money transfers, automatic payment submission, HR or gateway administration.' if writing else 'No HR, payments, accounting writes or gateway administration.')
+        html = '<h1>Connect EdgeZ Finance to ChatGPT?</h1><p>'+escape(summary)+' for '+escape(company)+'.</p><p>'+escape(exclusions)+' Access lasts up to 30 days and can be revoked.</p><form method="post" action="'+escape(action,quote=True)+'"><input type="hidden" name="csrf_token" value="'+escape(get_csrf_token(),quote=True)+'"><button type="submit">'+('Allow matching and draft payments' if writing else 'Allow read-only access')+'</button></form><p><a href="'+escape(deny,quote=True)+'">Deny</a></p>'
         return Response('<!doctype html><meta charset="utf-8"><title>EdgeZ Finance consent</title>'+html,content_type='text/html',headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; form-action 'self' "+CALLBACK+"; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'})
     except (ValueError,OAuth2Error):
         return error()
@@ -252,11 +267,11 @@ def authorize(**kwargs):
 @frappe.whitelist(methods=['POST'])
 def approve(**kwargs):
     try:
-        authorization_params()
+        p=authorization_params()
         if not permitted(frappe.session.user):
             return error('access_denied',403)
         headers,body,status = server().create_authorization_response(frappe.request.url,'POST',
-            frappe.request.get_data(as_text=True),dict(frappe.request.headers),scopes=[SCOPE],credentials={'user':frappe.session.user})
+            frappe.request.get_data(as_text=True),dict(frappe.request.headers),scopes=sorted(granted_scopes(p.get('scope',SCOPE))),credentials={'user':frappe.session.user})
         return redirect(headers['Location'])
     except (ValueError,OAuth2Error,KeyError):
         return error()
@@ -304,7 +319,7 @@ def active_grant():
     if not value.startswith('Bearer '):
         return None,401
     grant = lookup('token_hash',value[7:])
-    if (not grant or grant.status != 'Active' or grant.client_id != CLIENT or grant.resource != resource() or grant.scope != SCOPE
+    if (not grant or grant.status != 'Active' or grant.client_id != CLIENT or grant.resource != resource() or not granted_scopes(grant.scope)
         or get_datetime(grant.refresh_until) <= now_datetime()
         or get_datetime(grant.token_until) <= now_datetime()):
         return None,401
@@ -321,8 +336,8 @@ def connection():
     return (key,200) if key else (None,503)
 
 
-def challenge():
-    return 'Bearer resource_metadata="'+origin()+'/.well-known/oauth-protected-resource/mcp/erp", scope="'+SCOPE+'"'
+def challenge(required=SCOPE):
+    return 'Bearer resource_metadata="'+origin()+'/.well-known/oauth-protected-resource/mcp/erp", scope="'+required+'"'
 
 
 @frappe.whitelist(allow_guest=True,methods=['GET'])
@@ -346,6 +361,7 @@ def mcp(**kwargs):
     import requests
     from redis.exceptions import RedisError, LockError
     lease=None
+    capability=None
     acquired=False
     try:
         payload = frappe.request.get_json(silent=True)
@@ -367,6 +383,9 @@ def mcp(**kwargs):
                 {'WWW-Authenticate':challenge()} if status==401 else {})
         if finance_widget.handles(method,payload.get('params')):
             return response(finance_widget.dispatch(payload,grant))
+        from edgez_control import matching
+        if matching.handles(method,payload.get('params')):
+            return response(matching.dispatch(payload,grant))
         key,status = connection()
         if status != 200:
             return error('gateway_unavailable',503)
@@ -384,6 +403,10 @@ def mcp(**kwargs):
                     'content':[{'type':'text','text':'Finance read is busy. Retry this read sequentially.'}],
                     '_meta':{'edgez/retryAfterSeconds':1}}})
         headers = {'Authorization':'Bearer '+key,'Accept':'application/json, text/event-stream','Content-Type':'application/json'}
+        if method=='tools/call':
+            from edgez_control import finance_identity
+            capability=finance_identity.issue(grant,payload['params']['name'],payload['params'].get('arguments',{}))
+            headers[finance_identity.HEADER]=capability
         for name in ('Mcp-Session-Id','MCP-Protocol-Version'):
             value=frappe.get_request_header(name)
             if value:headers[name]=value
@@ -408,8 +431,10 @@ def mcp(**kwargs):
             tools=data['result']['tools']
             if {t['name'] for t in tools}!=names:return response({'error':'unexpected_gateway_tools'},502)
             tools.extend(finance_widget.tools())
+            tools.extend(matching.tools())
             for tool in tools:
-                schemes=[{'type':'oauth2','scopes':[SCOPE]}]
+                required=[SCOPE,RECONCILE_SCOPE] if tool['name'] in matching.SCOPED else [SCOPE]
+                schemes=[{'type':'oauth2','scopes':required}]
                 tool['securitySchemes']=schemes
                 tool.setdefault('_meta',{})['securitySchemes']=schemes
         if method=='initialize' and isinstance(data.get('result'),dict):
@@ -422,6 +447,8 @@ def mcp(**kwargs):
     except (ValueError,KeyError,TypeError,requests.RequestException,RedisError):
         return response({'error':'gateway_unavailable'},502)
     finally:
+        if capability:
+            finance_identity.discard(capability)
         if acquired:
             try:lease.release()
             except RedisError:pass

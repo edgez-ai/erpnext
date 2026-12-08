@@ -18,15 +18,18 @@ class FinanceTests(unittest.TestCase):
             session=Record(user=self.settings.ai_reader_user), get_roles=lambda:["EdgeZ AI Reader"],
             get_single=lambda *a:self.settings, get_request_header=lambda *a:"secret",
             request=Record(path="/api/method/edgez_control.ai.list_invoices",method="GET"),
-            db=Record(get_value=lambda *a:1),set_user=Mock(),local=Record(form_dict={'limit':'1'}),get_all=Mock(return_value=["bank"]),
+            db=Record(get_value=lambda *a:1),set_user=Mock(),local=Record(form_dict={'limit':'1'},edgez_finance_user=self.settings.ai_reader_user,edgez_finance_company='SE'),get_all=Mock(return_value=["bank"]),
             get_list=Mock(return_value=[]))
         utils=Record(get_datetime=lambda value:value,now_datetime=datetime.now,nowdate=lambda:date.today().isoformat())
         with patch.dict('sys.modules',{'frappe':self.fake,'frappe.utils':utils}):
             self.module=importlib.import_module('edgez_control.ai')
         self.patcher=patch.object(self.module,'frappe',self.fake);self.patcher.start();self.addCleanup(self.patcher.stop)
+        self.consume=Mock(return_value=Record(user='actual@example.invalid',company='SE'))
+        self.identity=patch.dict('sys.modules',{'edgez_control.finance_identity':Record(consume=self.consume,HEADER='X-Finance-Context')})
+        self.identity.start();self.addCleanup(self.identity.stop)
 
     def test_auth_is_restricted_to_explicit_get_routes(self):
-        self.module.authenticate();self.fake.set_user.assert_called_once_with(self.module.USER)
+        self.module.authenticate();self.fake.set_user.assert_called_once_with('actual@example.invalid')
         for route,method in [('/api/resource/Salary Slip','GET'),('/api/method/edgez_control.ai.list_invoices','POST')]:
             self.fake.request=Record(path=route,method=method)
             with self.assertRaises(Rejected):self.module.authenticate()
