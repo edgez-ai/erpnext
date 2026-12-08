@@ -41,5 +41,19 @@ for doctype in ("Sales Invoice","Bank Transaction"):
     assert frappe.has_permission(doctype,"read")
     assert not frappe.has_permission(doctype,"write") and not frappe.has_permission(doctype,"create")
 assert not frappe.has_permission("Salary Slip","read")
+frappe.set_user('Administrator')
+# Only in the disposable CI database. These are synthetic imported records,
+# with no GL posting; never run this fixture against a deployed site.
+parent=frappe.get_all('Account',filters={'company':company[0],'is_group':1,'root_type':'Asset'},pluck='name',limit=1)[0]
+account=frappe.get_doc({'doctype':'Account','account_name':'Widget CI bank','parent_account':parent,
+    'company':company[0],'account_type':'Bank','is_group':0}).insert()
+bank=frappe.get_doc({'doctype':'Bank','bank_name':'Synthetic widget bank'}).insert()
+bank_account=frappe.get_doc({'doctype':'Bank Account','account_name':'Widget CI account','bank':bank.name,
+    'is_company_account':1,'company':company[0],'account':account.name}).insert()
+transaction=frappe.get_doc({'doctype':'Bank Transaction','date':'2026-01-02','bank_account':bank_account.name,
+    'deposit':42,'currency':frappe.db.get_value('Company',company[0],'default_currency'),
+    'description':'SYNTHETIC-WIDGET-PRIVATE-DETAIL','bank_party_account_number':'SYNTHETIC-PRIVATE-ACCOUNT'}).insert()
+transaction.submit()
+frappe.db.commit()
 frappe.destroy()
 print("Finance reader passed: encrypted persistent credential, company binding, fixed GET tools, no HR or write access")

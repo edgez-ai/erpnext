@@ -26,6 +26,12 @@ jobs:
           persist-credentials: false
       - name: Test Sweden export
         run: PYTHONPATH=edgez/sweden python3 -m unittest discover -s edgez/sweden/tests -v
+      - name: Bundle private transaction widget
+        working-directory: edgez/finance-widget
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run build
       - name: Test read-only finance boundary
         run: PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
       - name: Define immutable source tag
@@ -87,6 +93,7 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
           node ci-consent-browser.cjs
+          node ci-widget-browser.cjs
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100

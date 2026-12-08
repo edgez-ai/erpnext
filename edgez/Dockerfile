@@ -40,6 +40,7 @@ COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
 COPY --chown=frappe:0 edgez/contextforge-app/ apps/edgez_contextforge/
 COPY --chown=frappe:0 edgez/enable-banking/ apps/enable_banking/
 RUN python apps/erpnext/edgez/fetch_apps.py \
+    && test -s apps/edgez_control/edgez_control/finance-widget.html \
     && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision \
     && env/bin/pip install --no-deps -e apps/erpnext -e apps/edgez_sweden -e apps/edgez_control -e apps/edgez_contextforge \
     && env/bin/pip install -e apps/hrms -e apps/crm -e apps/enable_banking \

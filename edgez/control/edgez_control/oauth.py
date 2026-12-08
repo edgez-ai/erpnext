@@ -298,17 +298,25 @@ def revoke(**kwargs):
         return error()
 
 
-def connection():
+def active_grant():
+    """Validate the existing finance OAuth grant without requiring a gateway key."""
     value = frappe.get_request_header('X-ContextForge-Key') or ''
     if not value.startswith('Bearer '):
         return None,401
     grant = lookup('token_hash',value[7:])
-    if (not grant or grant.status != 'Active' or grant.resource != resource() or grant.scope != SCOPE
+    if (not grant or grant.status != 'Active' or grant.client_id != CLIENT or grant.resource != resource() or grant.scope != SCOPE
         or get_datetime(grant.refresh_until) <= now_datetime()
         or get_datetime(grant.token_until) <= now_datetime()):
         return None,401
     if grant.company != frappe.get_single('EdgeZ Control Settings').ai_company or not permitted(grant.user):
         return None,403
+    return grant,200
+
+
+def connection():
+    grant,status = active_grant()
+    if status != 200:
+        return None,status
     key = frappe.get_single('EdgeZ Control Settings').get_password('ai_gateway_token',raise_exception=False)
     return (key,200) if key else (None,503)
 
@@ -344,9 +352,12 @@ def mcp(**kwargs):
         if not isinstance(payload,dict) or payload.get('jsonrpc')!='2.0':
             return error('invalid_request')
         method = payload.get('method')
-        if method not in ('initialize','ping','notifications/initialized','notifications/cancelled','tools/list','tools/call'):
+        if method not in ('initialize','ping','notifications/initialized','notifications/cancelled','tools/list','tools/call','resources/list','resources/read'):
             return response({'jsonrpc':'2.0','id':payload.get('id'),'error':{'code':-32601,'message':'Method not available'}})
-        key,status = connection()
+        from edgez_control import finance_widget
+        # Widget reads use the same OAuth grant, but never enter ContextForge's
+        # inference/masking pipeline. The payload is component-only metadata.
+        grant,status = active_grant()
         if status != 200:
             if status==401 and method=='tools/call':
                 return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{
@@ -354,6 +365,11 @@ def mcp(**kwargs):
                     '_meta':{'mcp/www_authenticate':[challenge()]}}})
             return response({'error':'insufficient_permission' if status==403 else 'authentication_required'},status,
                 {'WWW-Authenticate':challenge()} if status==401 else {})
+        if finance_widget.handles(method,payload.get('params')):
+            return response(finance_widget.dispatch(payload,grant))
+        key,status = connection()
+        if status != 200:
+            return error('gateway_unavailable',503)
         names = {'list-invoices','get-invoice','list-bank-transactions'}
         if method=='tools/call' and (not isinstance(payload.get('params'),dict) or payload['params'].get('name') not in names):
             return response({'jsonrpc':'2.0','id':payload.get('id'),'result':{'isError':True,'content':[{'type':'text','text':'This connection supports only the three finance read tools.'}]}})
@@ -391,10 +407,13 @@ def mcp(**kwargs):
         if method=='tools/list' and 'result' in data:
             tools=data['result']['tools']
             if {t['name'] for t in tools}!=names:return response({'error':'unexpected_gateway_tools'},502)
+            tools.extend(finance_widget.tools())
             for tool in tools:
                 schemes=[{'type':'oauth2','scopes':[SCOPE]}]
                 tool['securitySchemes']=schemes
                 tool.setdefault('_meta',{})['securitySchemes']=schemes
+        if method=='initialize' and isinstance(data.get('result'),dict):
+            data['result'].setdefault('capabilities',{})['resources']={}
         outgoing={}
         if result.headers.get('Mcp-Session-Id'):outgoing['Mcp-Session-Id']=result.headers['Mcp-Session-Id']
         return response(data,headers=outgoing)

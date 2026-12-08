@@ -70,10 +70,37 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     if r.headers.get('mcp-session-id'):headers['Mcp-Session-Id']=r.headers['mcp-session-id']
     client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','method':'notifications/initialized'})
     listed=message(client.post('/mcp/erp',headers=headers,json={'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}}))['result']['tools']
-    assert {t['name'] for t in listed}=={'get-invoice','list-invoices','list-bank-transactions'}
+    assert {t['name'] for t in listed}=={'get-invoice','list-invoices','list-bank-transactions','show-bank-transactions','widget-bank-transaction','finance-transactions'}
+    private=next(t for t in listed if t['name']=='widget-bank-transaction')
+    assert private['_meta']['ui']['visibility']==['app'] and private['_meta']['openai/visibility']=='private'
     assert all(t['annotations']['readOnlyHint'] and not t['annotations']['destructiveHint'] for t in listed)
     schemes=[{'type':'oauth2','scopes':['finance.read']}]
     assert all(t['securitySchemes']==schemes and t['_meta']['securitySchemes']==schemes for t in listed)
+    def widget_call(method,params,auth=headers):
+        return client.post('/mcp/erp',headers=auth,json={'jsonrpc':'2.0','id':80,'method':method,'params':params})
+    resources=message(widget_call('resources/list',{}))['result']['resources']
+    assert len(resources)==1
+    resource_uri=resources[0]['uri']
+    contents=message(widget_call('resources/read',{'uri':resource_uri}))['result']['contents'][0]
+    assert 'Bank transaction details' in contents['text'] and 'widget-bank-transaction' in contents['text']
+    assert contents['_meta']['ui']['csp']=={'connectDomains':[],'resourceDomains':[]}
+    assert widget_call('resources/read',{'uri':resource_uri},{}).status_code==401
+    assert 'error' in message(widget_call('resources/read',{'uri':'file:///etc/passwd'}))
+    render=message(widget_call('tools/call',{'name':'show-bank-transactions','arguments':{'names':['ACC-BTN-2026-00001']}}))['result']
+    assert render['structuredContent']['transaction_ids']==['ACC-BTN-2026-00001']
+    assert 'edgez/transaction' not in render.get('_meta',{})
+    missing=message(widget_call('tools/call',{'name':'widget-bank-transaction','arguments':{'name':'ACC-BTN-1900-missing'}}))['result']
+    assert missing['isError'] and '_meta' not in missing and 'structuredContent' not in missing
+    fixture=user.get('/api/resource/Bank Transaction',params={'fields':json.dumps(['name']),
+        'filters':json.dumps({'description':'SYNTHETIC-WIDGET-PRIVATE-DETAIL'})})
+    fixture.raise_for_status()
+    fixture_id=fixture.json()['data'][0]['name']
+    private_result=message(widget_call('tools/call',{'name':'widget-bank-transaction','arguments':{'name':fixture_id}}))['result']
+    assert private_result.get('isError') is not True
+    assert private_result['content']==[] and 'structuredContent' not in private_result
+    assert private_result['_meta']['edgez/transaction']['description']=='SYNTHETIC-WIDGET-PRIVATE-DETAIL'
+    assert private_result['_meta']['edgez/transaction']['bank_party_account_number']=='SYNTHETIC-PRIVATE-ACCOUNT'
+    assert 'SYNTHETIC-WIDGET-PRIVATE-DETAIL' not in json.dumps({k:v for k,v in private_result.items() if k!='_meta'})
     unauth=client.post('/mcp/erp',headers={'Accept':'application/json, text/event-stream'},json={
         'jsonrpc':'2.0','id':99,'method':'tools/call','params':{'name':'list-bank-transactions','arguments':{'limit':1}}})
     linking=message(unauth)['result']
@@ -107,6 +134,9 @@ with httpx.Client(base_url='http://frontend:8080',headers=HOST,trust_env=False,t
     # Explicit revocation and refresh-token replay both terminate access.
     assert client.post('/oauth/finance/revoke',data={'client_id':CLIENT,'token':renewed['access_token']}).status_code==200
     assert initialize(client,renewed['access_token'])[0].status_code==401
+    revoked=widget_call('tools/call',{'name':'widget-bank-transaction','arguments':{'name':'ACC-BTN-2026-00001'}},
+        {'Authorization':'Bearer '+renewed['access_token']})
+    assert message(revoked)['result']['isError'] and 'mcp/www_authenticate' in message(revoked)['result']['_meta']
     assert client.post('/oauth/finance/token',data=refresh).status_code==400
     assert client.post('/oauth/finance/token',data={**refresh,'refresh_token':renewed['refresh_token']}).status_code==400
     # A separate active grant proves replay detection itself revokes the family.
