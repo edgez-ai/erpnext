@@ -200,6 +200,12 @@ class Validator(RequestValidator):
             or grant.resource != resource() or grant.company != frappe.get_single('EdgeZ Control Settings').ai_company
             or get_datetime(grant.refresh_until) <= now_datetime() or not permitted(grant.user)):
             return False
+        # OAuthlib accepts scope subsets without calling is_within_original_scope.
+        # This store binds one active access token to the consent grant, so reject
+        # both widening and narrowing rather than issuing a misleading token.
+        if request.scope and set(request.scope.split())!=set(grant.scope.split()):
+            from oauthlib.oauth2.rfc6749.errors import InvalidScopeError
+            raise InvalidScopeError(request=request)
         request.user,request.edgez_grant = grant.user,grant.name
         request.edgez_refresh = row.name
         return True
