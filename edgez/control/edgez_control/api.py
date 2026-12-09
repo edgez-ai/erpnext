@@ -5,7 +5,6 @@ import os
 import re
 import ssl
 import tempfile
-import time
 from urllib.parse import urlsplit
 
 import frappe
@@ -143,61 +142,3 @@ def decide_binding(binding_id, approve, revision):
     return request_json(device_origin(), "/api/integration/decision", doc.get_password("device_credential"),
                         body={"id": binding_id, "approve": str(approve) in ("1", "True", "true"), "revision": int(revision)},
                         certificate=doc.device_certificate)
-
-
-def authorize_contextforge():
-    """Nginx auth subrequest: every native UI/API request requires ERP admin access."""
-    require_admin()
-    return {"authorized": True}
-
-
-def launch_contextforge():
-    """Use encrypted managed credentials; expose only an opaque BFF session."""
-    doc = settings()
-    password = doc.get_password("gateway_admin_password", raise_exception=False)
-    if not password or not doc.gateway_admin_email:
-        frappe.throw("A device owner must provision the managed gateway administrator first")
-    origin = (frappe.conf.host_name or "").rstrip("/")
-    parsed = urlsplit(origin)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.username or parsed.password:
-        frappe.throw("Configure the deployment HTTPS origin first")
-    headers = {"Host":parsed.netloc,"Origin":origin,"X-Forwarded-Proto":"https"}
-    try:
-        with requests.Session() as session:
-            session.trust_env = False
-            result = session.post("http://contextforge-ui:3000/auth/login", headers=headers,
-                                  json={"email":doc.gateway_admin_email,"password":password},
-                                  allow_redirects=False, timeout=(5,15))
-            if result.status_code != 200:
-                raise ValueError("Gateway UI login rejected")
-            body = result.json()
-            if body.get("user", {}).get("email") != doc.gateway_admin_email or not body.get("user", {}).get("is_admin"):
-                raise ValueError("Managed gateway account is not an administrator")
-            cookies = {key:result.cookies.get(key) for key in ("bff_sid","bff_csrf")}
-            if not all(cookies.values()) or "access_token" in body:
-                raise ValueError("Invalid gateway UI session response")
-            session_cookie = next(c for c in result.cookies if c.name == "bff_sid")
-            ttl = int(session_cookie.expires - time.time()) if session_cookie.expires else 1200
-            frappe.local.edgez_gateway_cookie_ttl = max(1,min(3600,ttl))
-            frappe.local.edgez_gateway_cookies = cookies
-    except (requests.RequestException, ValueError):
-        frappe.throw("Gateway UI login failed; ask a device owner to check the managed credentials")
-    frappe.logger("edgez_control").info("ContextForge administrator session opened by ERP user %s", frappe.session.user)
-    return {"url":"/contextforge/app/"}
-
-
-def set_gateway_cookies(response, request=None):
-    cookies = getattr(frappe.local, "edgez_gateway_cookies", {})
-    if not cookies:
-        return
-    response.headers["Cache-Control"] = "no-store"
-    # The successor BFF keeps the gateway API JWT server-side in its own Redis.
-    # Both browser cookies are HttpOnly; the SPA obtains a derived CSRF token
-    # through the BFF session endpoint, never the secret cookie itself.
-    for key, value in cookies.items():
-        response.set_cookie(key, value, max_age=frappe.local.edgez_gateway_cookie_ttl, secure=True, httponly=True,
-                            samesite="Strict" if key == "bff_csrf" else "Lax", path="/contextforge/")
-    # Remove only legacy gateway cookies issued by our previous native UI.
-    for path in ("/contextforge", "/"):
-        for key in ("jwt_token", "mcpgateway_csrf_token"):
-            response.delete_cookie(key, path=path, secure=True, httponly=True)
