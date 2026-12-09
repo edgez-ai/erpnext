@@ -74,7 +74,6 @@ def request_json(origin, route, token=None, body=None, certificate=None):
             frappe.throw("Connection failed; check the paired device trust or gateway configuration")
 
 
-@frappe.whitelist(methods=["GET"])
 def configuration():
     doc = settings()
     return {"gateway_enabled": bool(doc.gateway_enabled), "gateway_configured": bool(doc.get_password("gateway_token", raise_exception=False)),
@@ -83,7 +82,6 @@ def configuration():
             "gateway_origin": "http://contextforge:4444"}
 
 
-@frappe.whitelist(methods=["POST"])
 def save_gateway(enabled=0, token=None):
     doc = settings()
     doc.gateway_enabled = 1 if str(enabled) in ("1", "true", "True") else 0
@@ -95,7 +93,6 @@ def save_gateway(enabled=0, token=None):
     return {"saved": True}
 
 
-@frappe.whitelist(methods=["GET"])
 def gateway_status():
     doc = settings()
     token = doc.get_password("gateway_token", raise_exception=False)
@@ -109,7 +106,6 @@ def gateway_status():
             "tools": [{"name": str(t.get("name", ""))[:128], "enabled": bool(t.get("enabled", True))} for t in tools[:200]]}
 
 
-@frappe.whitelist(methods=["POST"])
 def pair_device(code, certificate):
     doc = settings()
     if not isinstance(code, str) or not re.fullmatch(r"[a-f0-9]{64}", code):
@@ -132,17 +128,14 @@ def device_request(route):
     return request_json(device_origin(), route, token, certificate=doc.device_certificate)
 
 
-@frappe.whitelist(methods=["GET"])
 def device_status():
     return device_request("/api/integration/status")
 
 
-@frappe.whitelist(methods=["GET"])
 def device_bindings():
     return device_request("/api/integration/bindings")
 
 
-@frappe.whitelist(methods=["POST"])
 def decide_binding(binding_id, approve, revision):
     doc = settings()
     if not re.fullmatch(r"binding_[a-f0-9]{48}", binding_id):
@@ -152,14 +145,12 @@ def decide_binding(binding_id, approve, revision):
                         certificate=doc.device_certificate)
 
 
-@frappe.whitelist(methods=["GET"])
 def authorize_contextforge():
     """Nginx auth subrequest: every native UI/API request requires ERP admin access."""
     require_admin()
     return {"authorized": True}
 
 
-@frappe.whitelist(methods=["POST"])
 def launch_contextforge():
     """Use encrypted managed credentials; expose only an opaque BFF session."""
     doc = settings()

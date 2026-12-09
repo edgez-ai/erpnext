@@ -14,8 +14,7 @@ def connect():
 
 connect()
 assert set(frappe.get_installed_apps()) == {"frappe", "erpnext", "edgez_sweden"}
-# Exercise the existing icon-grid mode used on Jetson. Fresh Apps-mode sites
-# continue to read the two add_to_apps_screen entries instead.
+# Exercise the existing icon-grid mode used on Jetson.
 frappe.db.set_single_value("Desktop Settings", "desktop_page", "Desktop Icons")
 frappe.clear_cache()
 from erpnext.setup.setup_wizard.operations.install_fixtures import install
@@ -34,7 +33,7 @@ frappe.db.commit()
 frappe.destroy()
 
 # Simulate the already deployed prototype: its Page belonged to EdgeZ Control.
-# The successor app must take ownership without dropping the existing settings.
+# The upgrade must remove it while preserving existing finance settings.
 subprocess.run(["bench","--site","frontend","install-app","edgez_control"],check=True)
 connect()
 from frappe.modules.import_file import import_doc
@@ -55,32 +54,13 @@ for _ in range(2):
     assert frappe.db.exists("DocType", "Salary Slip")
     assert frappe.db.exists("DocType", "CRM Lead")
     assert frappe.db.exists("DocType", "CRM Deal")
-    assert frappe.db.exists("Page", "edgez-control")
-    assert frappe.db.exists("Page", "contextforge")
     from frappe.apps import get_apps
-    assert {"EdgeZ Control", "ContextForge"} <= {a["title"] for a in get_apps()}
-    from frappe.desk.doctype.desktop_icon.desktop_icon import is_icon_permitted
-    icons = [frappe.get_doc("Desktop Icon", title) for title in ("EdgeZ Control", "ContextForge")]
-    for icon in icons:
-        assert icon.app in ("edgez_control", "edgez_contextforge") and [r.role for r in icon.roles] == ["System Manager"]
-        assert is_icon_permitted(icon, frappe._dict(module_sidebars={}), ["System Manager"], None)
-    assert icons[0].app == "edgez_control" and icons[1].app == "edgez_contextforge"
-    assert icons[1].link == "/desk/contextforge"
-    assert frappe.db.get_value("Page", "contextforge", "module") == "ContextForge"
+    assert not {"EdgeZ Control", "ContextForge"} & {app["title"] for app in get_apps()}
+    for page in ("edgez-control", "contextforge"):
+        assert not frappe.db.exists("Page", page)
+    for title in ("EdgeZ Control", "ContextForge"):
+        assert not frappe.db.exists("Desktop Icon", title)
     assert frappe.get_single("EdgeZ Control Settings").get_password("gateway_admin_password") == "Synthetic_CI_managed_password_only_123!"
-    from edgez_control.api import configuration, authorize_contextforge, launch_contextforge
-    assert authorize_contextforge()["authorized"]
-    assert "gateway_token" not in configuration() and "device_credential" not in configuration()
-    frappe.set_user("Guest")
-    for icon in icons:
-        assert not is_icon_permitted(icon, frappe._dict(module_sidebars={}), ["System Manager"], None)
-    for check in (configuration, authorize_contextforge, launch_contextforge):
-        try:
-            check()
-            raise AssertionError("Guest reached privileged gateway control")
-        except frappe.PermissionError:
-            pass
-    frappe.set_user("Administrator")
     assert not frappe.conf.maintenance_mode
     from crm.api import check_app_permission
     from hrms.hr.utils import check_app_permission as check_hr_permission

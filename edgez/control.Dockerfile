@@ -11,6 +11,12 @@ LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
       ai.edgez.erpnext.revision="${VCS_REF}"
 COPY --chown=frappe:0 . apps/erpnext/
 COPY --chown=frappe:0 edgez/sweden/ apps/edgez_sweden/
+RUN rm -f apps/edgez_control/edgez_control/desktop_icon/edgez_control.json \
+    apps/edgez_control/edgez_control/edgez_control/page/edgez_control/edgez_control.js \
+    apps/edgez_control/edgez_control/edgez_control/page/edgez_control/edgez_control.json \
+    apps/edgez_contextforge/edgez_contextforge/desktop_icon/contextforge.json \
+    apps/edgez_contextforge/edgez_contextforge/contextforge/page/contextforge/contextforge.js \
+    apps/edgez_contextforge/edgez_contextforge/contextforge/page/contextforge/contextforge.json
 COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
 COPY --chown=frappe:0 edgez/contextforge-app/ apps/edgez_contextforge/
 COPY --chown=frappe:0 edgez/enable-banking/ apps/enable_banking/
