@@ -8,3 +8,5 @@ required_apps = ["erpnext"]
 
 auth_hooks = ["edgez_control.ai.authenticate"]
 after_migrate = ["edgez_control.retire_management_ui.remove_entries"]
+
+scheduler_events = {"daily_long": ["edgez_control.cloud_backup.schedule_backup"]}

@@ -32,19 +32,35 @@ jobs:
           npm ci --ignore-scripts
           npm test
           npm run build
-      - name: Test read-only finance boundary
-        run: PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
+      - name: Test finance boundaries and encrypted cloud backups
+        run: |
+          python3 -m pip install 'cryptography>=46' 'requests>=2.31,<3' 'boto3>=1.36,<2'
+          PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
       - name: Define immutable source tag
         run: echo "IMAGE=ghcr.io/edgez-ai/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Prepare runner disk
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Authenticate immutable image pulls and publication
+        if: inputs.publish || inputs.control_only
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build native AMD64 image on GitHub runner
+        env:
+          CONTROL_ONLY: ${{ inputs.control_only }}
         run: |
           test "$(uname -m)" = x86_64
-          docker buildx build --platform linux/amd64 --load \
-            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION=4d8b8993fc4d061d6527d1b1de24f59f16b1f9a2 \
-            -f edgez/Dockerfile.amd64 -t "$IMAGE" .
+          if [ "$CONTROL_ONLY" = true ]; then
+            docker buildx build --platform linux/amd64 --load \
+              --build-arg VCS_REF="$GITHUB_SHA" -f edgez/Dockerfile.update -t "$IMAGE" .
+          else
+            docker buildx build --platform linux/amd64 --load \
+              --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION=4d8b8993fc4d061d6527d1b1de24f59f16b1f9a2 \
+              -f edgez/Dockerfile.amd64 -t "$IMAGE" .
+          fi
           test "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = amd64
           docker run --rm --entrypoint env/bin/python "$IMAGE" -c 'import frappe,erpnext; assert frappe.__version__ == "16.63.1"; assert erpnext.__version__ == "16.62.0"'
       - name: Render isolated native ERP acceptance stack
@@ -92,6 +108,9 @@ jobs:
             --entrypoint env/bin/python -v "$PWD/edgez/ci-banking.py:/tmp/ci-banking.py:ro" \
             create-site /tmp/ci-banking.py
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-backup.py:/tmp/ci-backup.py:ro" \
+            create-site /tmp/ci-backup.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-finance.py:/tmp/ci-finance.py:ro" \
             create-site /tmp/ci-finance.py
       - name: Inspect failed isolated bootstrap
@@ -119,13 +138,6 @@ jobs:
             erpnext-linux-amd64.tar.gz
             erpnext-linux-amd64.tar.gz.sha256
           retention-days: 14
-      - name: Log in to GHCR publisher
-        if: inputs.publish
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish only when explicitly selected
         if: inputs.publish
         run: docker push "$IMAGE"

@@ -81,6 +81,13 @@ disables automatic synchronization for the connection and its accounts. Open the
 **Reauthorize** to create a replacement consent. Accounts are matched by their stable identification
 hash, so existing ERPNext mappings and imported transactions are retained.
 
+If **Connect Bank** is used instead, discovery of an account already attached to a **CLOSED**
+connection recovers that connection automatically. All discovered existing accounts must belong to
+the same connection and company; the bank, country and PSU type must match, and the initiating user
+must still have write permission on that connection. The new authorization replaces its consent and
+provider session while retaining account mappings, import watermarks and transactions. Accounts from
+different connections are never merged. For an active connection, use **Reauthorize** explicitly.
+
 Use **Close Connection** to revoke a session intentionally. Network or provider errors are recorded
 as sanitized errors without disabling an otherwise authorized consent; retry **Sync Now** after the
 provider recovers. If a transaction fails validation or insertion, the account watermark is not

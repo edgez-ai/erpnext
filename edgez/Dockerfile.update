@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+# Python-only update on the exact accepted AMD64 runtime. Keep its assets and base apps.
+FROM ghcr.io/edgez-ai/erpnext:sha-52b3bfe4444995553ceacb620802ac650e3f7324@sha256:b3287c3ca766d20107be64c759843f1a95b849a4ee0eb5c9cea3a83ea78312f2
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/edgez-ai/erpnext" \
+      org.opencontainers.image.revision="${VCS_REF}"
+USER frappe
+WORKDIR /home/frappe/frappe-bench
+COPY --chown=frappe:0 edgez/control/ apps/edgez_control/
+COPY --chown=frappe:0 edgez/enable-banking/ apps/enable_banking/
+RUN env/bin/pip install --no-deps -e apps/edgez_control -e apps/enable_banking \
+    && env/bin/python -c "import cryptography,requests,enable_banking.onboarding,edgez_control.cloud_backup" \
+    && printf '%s\n' "$VCS_REF" > apps/erpnext/edgez/image-revision
