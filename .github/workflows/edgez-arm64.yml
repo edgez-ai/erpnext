@@ -108,6 +108,9 @@ jobs:
             --entrypoint env/bin/python -v "$PWD/edgez/ci-banking.py:/tmp/ci-banking.py:ro" \
             create-site /tmp/ci-banking.py
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
+            --entrypoint env/bin/python -v "$PWD/edgez/ci-backup.py:/tmp/ci-backup.py:ro" \
+            create-site /tmp/ci-backup.py
+          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-finance.py:/tmp/ci-finance.py:ro" \
             create-site /tmp/ci-finance.py
       - name: Inspect failed isolated bootstrap

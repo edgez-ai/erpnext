@@ -149,7 +149,7 @@ def _run_backup():
 		from frappe.utils.backups import get_or_generate_backup_encryption_key, new_backup
 
 		passphrase = get_or_generate_backup_encryption_key()
-		root = Path(frappe.get_site_path("private", "backups"))
+		root = Path(frappe.get_site_path("private", "edgez-cloud-backups"))
 		root.mkdir(parents=True, exist_ok=True)
 		with tempfile.TemporaryDirectory(prefix="edgez-cloud-", dir=root) as temporary:
 			directory = Path(temporary)

@@ -66,11 +66,11 @@ bench --site frontend execute edgez_control.cloud_backup.run_backup
 
 The upload is downloaded again and its complete SHA-256 and length are compared.
 Only then is a private receipt written to
-`sites/frontend/private/backups/edgez-cloud-last-success.json`. A queued job is
+`sites/frontend/private/edgez-cloud-backups/edgez-cloud-last-success.json`. A queued job is
 not a completed backup. Failure emits a sanitized Error Log without keys, provider
 payloads, SQL or bank records, and returns `verified: false`. Check this result and
 the receipt; a background job finishing is not sufficient evidence of a backup.
-Plaintext staging files are confined to a temporary
+Staging and receipts are kept outside the framework’s native `private/backups` folder, whose cleanup rejects directories. Plaintext staging files are confined to a temporary
 0700 directory and removed on completion or failure. A killed host/process can
 leave a staging directory; include private local backup cleanup in operations.
 

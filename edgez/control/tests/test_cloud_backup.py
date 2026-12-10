@@ -190,7 +190,7 @@ class CloudBackupTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
 			self.fake.conf = {"edgez_cloud_backup": self.config}
-			self.fake.get_site_path = lambda *args: str(root)
+			self.fake.get_site_path = Mock(return_value=str(root))
 			self.fake.get_installed_apps = lambda: ["frappe", "erpnext"]
 			self.fake.get_system_settings = lambda field: False
 			lock = Mock()
@@ -216,6 +216,7 @@ class CloudBackupTests(unittest.TestCase):
 			):
 				receipt = self.module.run_backup()
 			self.assertTrue(receipt["verified"])
+			self.fake.get_site_path.assert_called_with("private", "edgez-cloud-backups")
 			self.assertEqual(json.loads((root / "edgez-cloud-last-success.json").read_text()), receipt)
 			self.assertEqual([path.name for path in root.iterdir()], ["edgez-cloud-last-success.json"])
 			lock.release.assert_called_once()
@@ -227,7 +228,7 @@ class CloudBackupTests(unittest.TestCase):
 			receipt = root / "edgez-cloud-last-success.json"
 			receipt.write_text('{"file_id":"previous","verified":true}')
 			self.fake.conf = {"edgez_cloud_backup": self.config}
-			self.fake.get_site_path = lambda *args: str(root)
+			self.fake.get_site_path = Mock(return_value=str(root))
 			lock = Mock()
 			self.fake.cache = Mock(return_value=Mock(lock=Mock(return_value=lock)))
 			storage = Mock()
