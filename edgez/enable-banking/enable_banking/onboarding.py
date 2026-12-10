@@ -500,10 +500,13 @@ def _create_connection_and_accounts(authorization, session):
 		"last_error": None,
 	}
 	superseded_session_id = None
-	if authorization.reauthorization_connection:
+	reauthorization_connection = authorization.reauthorization_connection or _closed_connection_for_accounts(
+		authorization, session.get("accounts") or []
+	)
+	if reauthorization_connection:
 		connection = frappe.get_doc(
 			CONNECTION_DOCTYPE,
-			authorization.reauthorization_connection,
+			reauthorization_connection,
 		)
 		if connection.company != authorization.company:
 			frappe.throw(_("The connection being reauthorized belongs to another company."))
@@ -513,6 +516,8 @@ def _create_connection_and_accounts(authorization, session):
 			or connection.psu_type != authorization.psu_type
 		):
 			frappe.throw(_("The connection being reauthorized does not match this authorization."))
+		if not authorization.reauthorization_connection:
+			authorization.db_set("reauthorization_connection", connection.name, update_modified=False)
 		superseded_session_id = connection.provider_session_id
 		connection.update(values)
 		with internal_operation():
@@ -530,6 +535,53 @@ def _create_connection_and_accounts(authorization, session):
 		_upsert_discovered_account(connection, account)
 	_refresh_connection_details_after_authorization(connection)
 	return connection, superseded_session_id
+
+
+def _existing_account_name(provider_identification_hash):
+	if not provider_identification_hash:
+		frappe.throw(_("Enable Banking returned an account without an identification hash."))
+	name = frappe.db.get_value(
+		ACCOUNT_DOCTYPE, {"identification_hash": _account_identity_hash(provider_identification_hash)}
+	)
+	if not name and len(str(provider_identification_hash)) <= 140:
+		name = frappe.db.get_value(
+			ACCOUNT_DOCTYPE, {"identification_hash": str(provider_identification_hash)}
+		)
+	return name
+
+
+def _closed_connection_for_accounts(authorization, accounts):
+	"""Recover Connect Bank after closure without moving accounts between connections."""
+	connections = set()
+	for account in accounts:
+		name = _existing_account_name(account.get("identification_hash"))
+		if not name:
+			continue
+		existing = frappe.get_doc(ACCOUNT_DOCTYPE, name)
+		if existing.company != authorization.company:
+			frappe.throw(_("A discovered account is already linked to another company."))
+		connections.add(existing.connection)
+	if not connections:
+		return None
+	if len(connections) != 1 or None in connections or "" in connections:
+		frappe.throw(
+			_("Discovered accounts belong to different connections. Reauthorize each connection separately.")
+		)
+	name = connections.pop()
+	# Serialize competing callbacks before deciding whether this connection is still closed.
+	frappe.db.sql("SELECT name FROM `tabEnable Banking Connection` WHERE name = %s FOR UPDATE", (name,))
+	connection = frappe.get_doc(CONNECTION_DOCTYPE, name)
+	if connection.authorization_status != "CLOSED":
+		frappe.throw(
+			_("A discovered account is already linked to another connection. Open it and use Reauthorize.")
+		)
+	if not frappe.has_permission(
+		CONNECTION_DOCTYPE, "write", doc=connection, user=authorization.initiating_user
+	):
+		frappe.throw(
+			_("You do not have permission to reauthorize the existing connection."), frappe.PermissionError
+		)
+	return name
 
 
 def _get_or_create_callback_session(authorization, code, client: EnableBankingClient):
@@ -714,12 +766,7 @@ def _upsert_discovered_account(connection, account):
 		"sync_status": "Never Synced",
 		"last_error": None,
 	}
-	existing_name = frappe.db.get_value(ACCOUNT_DOCTYPE, {"identification_hash": identification_hash})
-	if not existing_name and len(str(provider_identification_hash)) <= 140:
-		existing_name = frappe.db.get_value(
-			ACCOUNT_DOCTYPE,
-			{"identification_hash": str(provider_identification_hash)},
-		)
+	existing_name = _existing_account_name(provider_identification_hash)
 	if existing_name:
 		existing = frappe.get_doc(ACCOUNT_DOCTYPE, existing_name)
 		if existing.company != connection.company:

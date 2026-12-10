@@ -469,6 +469,143 @@ class TestCallbackState(unittest.TestCase):
 		frappe_mock.db.commit.assert_called_once()
 
 
+class TestClosedConnectionRecovery(unittest.TestCase):
+	def setUp(self):
+		self.frappe_patch = patch("enable_banking.onboarding.frappe")
+		self.frappe = self.frappe_patch.start()
+		self.addCleanup(self.frappe_patch.stop)
+		self.frappe.throw.side_effect = lambda message, *args: (_ for _ in ()).throw(RuntimeError(message))
+		self.frappe.has_permission.return_value = True
+		self.authorization = SimpleNamespace(
+			name="AUTH-NEW",
+			company="Test Company",
+			parent_gl_account="Bank Accounts - TC",
+			automatic_sync=0,
+			aspsp_name="OP",
+			aspsp_country="FI",
+			psu_type="personal",
+			reauthorization_connection=None,
+			initiating_user="manager@example.com",
+			db_set=Mock(),
+		)
+		self.connection = Mock(
+			company="Test Company",
+			aspsp_name="OP",
+			aspsp_country="FI",
+			psu_type="personal",
+			authorization_status="CLOSED",
+			provider_session_id="old-session",
+		)
+		self.connection.name = "CONN-1"
+		self.connection.update.side_effect = lambda values: self.connection.__dict__.update(values)
+		self.account = Mock(company="Test Company", connection="CONN-1")
+		self.account.bank_account = "Existing Bank Account"
+		self.account.last_successful_end_date = "2026-12-07"
+		self.account.update.side_effect = lambda values: self.account.__dict__.update(values)
+		self.frappe.db.get_value.return_value = "ACCOUNT-1"
+		self.frappe.get_doc.side_effect = self.get_doc
+
+	def get_doc(self, doctype, name):
+		if doctype == onboarding.ACCOUNT_DOCTYPE:
+			return self.account
+		self.assertEqual((doctype, name), (onboarding.CONNECTION_DOCTYPE, "CONN-1"))
+		return self.connection
+
+	@patch("enable_banking.onboarding._refresh_connection_details_after_authorization")
+	def test_connect_bank_reuses_closed_connection_and_preserves_mapping_and_watermark(self, refresh):
+		account = _provider_account()
+		account["uid"] = "new-session-account"
+		result, previous_session = onboarding._create_connection_and_accounts(
+			self.authorization,
+			{"session_id": "new-session", "accounts": [account]},
+		)
+		self.assertIs(result, self.connection)
+		self.assertEqual(previous_session, "old-session")
+		self.assertEqual(result.authorization_status, "AUTHORIZED")
+		self.assertEqual(result.authorization, "AUTH-NEW")
+		self.assertEqual(result.provider_session_id, "new-session")
+		self.assertEqual(self.account.connection, "CONN-1")
+		self.assertEqual(self.account.resource_uid, "new-session-account")
+		self.assertEqual(self.account.bank_account, "Existing Bank Account")
+		self.assertEqual(self.account.last_successful_end_date, "2026-12-07")
+		self.authorization.db_set.assert_called_once_with(
+			"reauthorization_connection",
+			"CONN-1",
+			update_modified=False,
+		)
+		self.connection.save.assert_called_once_with(ignore_permissions=True)
+		self.account.save.assert_called_once_with(ignore_permissions=True)
+		refresh.assert_called_once_with(self.connection)
+
+	def test_active_connection_cannot_be_implicitly_replaced(self):
+		self.connection.authorization_status = "AUTHORIZED"
+		with self.assertRaisesRegex(RuntimeError, "use Reauthorize"):
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()])
+		self.connection.update.assert_not_called()
+
+	def test_connection_changed_by_another_callback_is_read_after_lock(self):
+		def authorize_while_locking(*args):
+			self.connection.authorization_status = "AUTHORIZED"
+
+		self.frappe.db.sql.side_effect = authorize_while_locking
+		with self.assertRaisesRegex(RuntimeError, "use Reauthorize"):
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()])
+		self.connection.save.assert_not_called()
+
+	def test_cross_company_account_is_rejected(self):
+		self.account.company = "Other Company"
+		with self.assertRaisesRegex(RuntimeError, "another company"):
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()])
+		self.connection.save.assert_not_called()
+
+	@patch("enable_banking.onboarding._refresh_connection_details_after_authorization")
+	def test_mismatched_bank_connection_is_not_reused(self, refresh):
+		self.connection.aspsp_name = "Another Bank"
+		with self.assertRaisesRegex(RuntimeError, "does not match"):
+			onboarding._create_connection_and_accounts(
+				self.authorization,
+				{"session_id": "new-session", "accounts": [_provider_account()]},
+			)
+		self.connection.update.assert_not_called()
+		refresh.assert_not_called()
+
+	def test_initiator_must_have_write_permission_on_existing_connection(self):
+		self.frappe.has_permission.return_value = False
+		with self.assertRaisesRegex(RuntimeError, "permission"):
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()])
+		self.frappe.has_permission.assert_called_once_with(
+			onboarding.CONNECTION_DOCTYPE,
+			"write",
+			doc=self.connection,
+			user="manager@example.com",
+		)
+
+	def test_accounts_from_multiple_connections_are_not_merged(self):
+		self.frappe.get_doc.side_effect = [
+			self.account,
+			SimpleNamespace(company="Test Company", connection="CONN-2"),
+		]
+		with self.assertRaisesRegex(RuntimeError, "different connections"):
+			onboarding._closed_connection_for_accounts(
+				self.authorization, [_provider_account(), _provider_account()]
+			)
+		self.connection.save.assert_not_called()
+
+	def test_new_account_keeps_normal_new_connection_flow(self):
+		self.frappe.db.get_value.return_value = None
+		self.assertIsNone(
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()])
+		)
+		self.frappe.get_doc.assert_not_called()
+
+	def test_legacy_identification_hash_can_recover_the_same_closed_connection(self):
+		self.frappe.db.get_value.side_effect = [None, "ACCOUNT-1"]
+		self.assertEqual(
+			onboarding._closed_connection_for_accounts(self.authorization, [_provider_account()]),
+			"CONN-1",
+		)
+
+
 class TestAccountDiscovery(unittest.TestCase):
 	def test_provider_identification_hash_is_normalized_to_fixed_length(self):
 		result = onboarding._account_identity_hash(
