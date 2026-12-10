@@ -72,6 +72,7 @@ RUN python apps/erpnext/edgez/fetch_apps.py \
     && ln -s /home/frappe/frappe-bench/apps/edgez_control/edgez_control/public assets/edgez_control \
     && ln -s /home/frappe/frappe-bench/apps/edgez_contextforge/edgez_contextforge/public assets/edgez_contextforge \
     && ln -s /home/frappe/frappe-bench/apps/enable_banking/enable_banking/public assets/enable_banking \
+    && bench set-config -gp socketio_port 9000 \
     && bench build --app frappe \
     && bench build --app erpnext \
     && bench build --app hrms \
