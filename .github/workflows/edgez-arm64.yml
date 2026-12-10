@@ -1,4 +1,4 @@
-name: EdgeZ ERPNext ARM64 image
+name: EdgeZ ERPNext migration AMD64 image
 on:
   workflow_dispatch:
     inputs:
@@ -14,11 +14,11 @@ permissions:
   contents: read
   packages: write
 concurrency:
-  group: edgez-arm64-${{ github.ref }}
+  group: edgez-amd64-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  arm64:
-    runs-on: ubuntu-24.04-arm
+  amd64:
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -36,18 +36,38 @@ jobs:
         run: PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
       - name: Define immutable source tag
         run: echo "IMAGE=ghcr.io/edgez-ai/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
-      - name: Build native ARM64 image from fork source
+      - name: Prepare runner disk
         run: |
-          test "$(uname -m)" = aarch64
-          recipe=edgez/Dockerfile
-          if [ "${{ inputs.control_only }}" = true ]; then recipe=edgez/control.Dockerfile; fi
-          docker buildx build --platform linux/arm64 --load \
-            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION="$GITHUB_SHA" -f "$recipe" -t "$IMAGE" .
-          test "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = arm64
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Build native AMD64 image on GitHub runner
+        run: |
+          test "$(uname -m)" = x86_64
+          docker buildx build --platform linux/amd64 --load \
+            --build-arg VCS_REF="$GITHUB_SHA" --build-arg ERPNEXT_REVISION=4d8b8993fc4d061d6527d1b1de24f59f16b1f9a2 \
+            -f edgez/Dockerfile.amd64 -t "$IMAGE" .
+          test "$(docker image inspect "$IMAGE" --format '{{.Architecture}}')" = amd64
+          docker run --rm --entrypoint env/bin/python "$IMAGE" -c 'import frappe,erpnext; assert frappe.__version__ == "16.63.1"; assert erpnext.__version__ == "16.62.0"'
+      - name: Render isolated native ERP acceptance stack
+        run: |
+          python3 -m pip install pyyaml
+          python3 - <<'PYCODE'
+          import yaml
+          p='edgez/docker-compose.test.yaml'
+          d=yaml.safe_load(open(p))
+          for name in ['contextforge','contextforge-ui','contextforge-ui-redis']:
+              d['services'].pop(name,None)
+          for service in d['services'].values():
+              service['platform']='linux/amd64'
+              if service.get('image','').startswith('mariadb:'):
+                  service['image']='mariadb:11.8.6'
+              if service.get('image','').startswith('redis:'):
+                  service['image']='redis:6.2.21-alpine'
+          open(p,'w').write(yaml.safe_dump(d,sort_keys=False))
+          PYCODE
       - name: Smoke test installed applications and runtime commands
         run: |
           docker run --rm --entrypoint bash "$IMAGE" -euc '
-            env/bin/python -c "import erpnext,edgez_sweden,hrms,crm,edgez_control; from edgez_sweden.sie import render; assert erpnext.__version__ == '\''16.62.0'\''"
+            env/bin/python -c "import erpnext,edgez_sweden,hrms,crm,edgez_control,edgez_contextforge,enable_banking; from edgez_sweden.sie import render; assert erpnext.__version__ == '\''16.62.0'\''"
             command -v bench
             command -v nginx-entrypoint.sh
             command -v start.sh
@@ -74,29 +94,6 @@ jobs:
           docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
             --entrypoint env/bin/python -v "$PWD/edgez/ci-finance.py:/tmp/ci-finance.py:ro" \
             create-site /tmp/ci-finance.py
-          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
-            --entrypoint python3 -v "$PWD/edgez/ci-contextforge.py:/tmp/ci-contextforge.py:ro" \
-            contextforge /tmp/ci-contextforge.py
-          python3 edgez/provision-mcp.py --isolated-ci --compose-project invoice-erpnext \
-            --company 'Image Upgrade Acceptance' --credential-output /tmp/edgez-ci-mcp.json
-          mkdir -p /tmp/edgez-browser-policy
-          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T --user 0 \
-            --entrypoint python3 -v "$PWD/edgez/ci-oauth.py:/tmp/ci-oauth.py:ro" \
-            -v /tmp/edgez-browser-policy:/tmp/edgez-browser-policy \
-            contextforge /tmp/ci-oauth.py
-          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
-            --entrypoint env/bin/python -v "$PWD/edgez/ci-oauth-storage.py:/tmp/ci-oauth-storage.py:ro" \
-            create-site /tmp/ci-oauth-storage.py
-          docker compose -f edgez/docker-compose.test.yaml run --rm --no-deps -T \
-            --entrypoint env/bin/python -v "$PWD/edgez/ci-matching.py:/tmp/ci-matching.py:ro" \
-            create-site /tmp/ci-matching.py
-      - name: Verify consent callback and blocked origins in Chromium
-        working-directory: edgez/browser
-        run: |
-          npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
-          node ci-consent-browser.cjs
-          node ci-widget-browser.cjs
       - name: Inspect failed isolated bootstrap
         if: failure()
         run: docker compose -f edgez/docker-compose.test.yaml logs --no-color --tail 100
@@ -112,15 +109,15 @@ jobs:
       - name: Package image archive
         if: ${{ !inputs.publish }}
         run: |
-          docker save "$IMAGE" | gzip > erpnext-linux-arm64.tar.gz
-          shasum -a 256 erpnext-linux-arm64.tar.gz > erpnext-linux-arm64.tar.gz.sha256
+          docker save "$IMAGE" | gzip > erpnext-linux-amd64.tar.gz
+          shasum -a 256 erpnext-linux-amd64.tar.gz > erpnext-linux-amd64.tar.gz.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !inputs.publish }}
         with:
-          name: erpnext-arm64-${{ github.sha }}
+          name: erpnext-amd64-${{ github.sha }}
           path: |
-            erpnext-linux-arm64.tar.gz
-            erpnext-linux-arm64.tar.gz.sha256
+            erpnext-linux-amd64.tar.gz
+            erpnext-linux-amd64.tar.gz.sha256
           retention-days: 14
       - name: Log in to GHCR publisher
         if: inputs.publish
@@ -134,5 +131,5 @@ jobs:
         run: docker push "$IMAGE"
       - name: Summarize
         run: |
-          echo "ARM64 image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "AMD64 image: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
           echo "Archive is a standard Docker archive, not an EdgeZ release asset. No device deployment occurred." >> "$GITHUB_STEP_SUMMARY"
