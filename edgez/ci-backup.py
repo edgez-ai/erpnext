@@ -25,7 +25,7 @@ for path in (public, private):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(marker)
 frappe.db.commit()
-frappe.conf.edgez_cloud_backup = {"enabled": True}
+frappe.conf.edgez_cloud_backup = {"enabled": True, "backend": "r2", "bucket": "synthetic-ci"}
 
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
@@ -33,7 +33,10 @@ with tempfile.TemporaryDirectory() as temporary:
 
     class CaptureStorage:
         def __init__(self, config):
-            self.http = type("Session", (), {"close": lambda self: None})()
+            pass
+
+        def close(self):
+            pass
 
         def check_bucket(self):
             pass

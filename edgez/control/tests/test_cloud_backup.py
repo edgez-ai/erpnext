@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import requests
+from botocore.exceptions import EndpointConnectionError
 from cryptography.exceptions import InvalidTag
 from edgez_control import backup_archive
 
@@ -85,92 +85,77 @@ class CloudBackupTests(unittest.TestCase):
 		self.config = {
 			"enabled": True,
 			"daily": True,
-			"project_id": "private-backups",
-			"bucket_id": "erpnext",
-			"api_key": "test-only-api-key",
+			"backend": "r2",
+			"endpoint": "https://" + "a" * 32 + ".r2.cloudflarestorage.com",
+			"bucket": "private-backups",
+			"prefix": "erpnext-backups/site",
+			"access_key_id": "test-access",
+			"secret_access_key": "test-only-secret",
 		}
 
 	def storage(self):
-		session = Mock()
-		with patch.object(self.module.requests, "Session", return_value=session):
+		client = Mock()
+		with patch.object(self.module.boto3, "client", return_value=client) as factory:
 			storage = self.module.PrivateStorage(self.config)
-		return storage, session
+		self.assertEqual(factory.call_args.kwargs["config"].proxies, {})
+		return storage, client
 
-	def response(self, data=None, status=200, blocks=None):
-		response = Mock(status_code=status)
-		response.json.return_value = data
-		response.iter_content.return_value = blocks or []
-		response.__enter__ = Mock(return_value=response)
-		response.__exit__ = Mock(return_value=False)
-		return response
-
-	def test_rejects_non_edgez_endpoints(self):
+	def test_rejects_non_r2_endpoints_and_prefix_traversal(self):
 		for endpoint in (
-			"http://appwrite.edgez.ai/v1",
-			"https://elsewhere.test/v1",
-			"https://appwrite.edgez.ai/v1?secret=yes",
+			"http://" + "a" * 32 + ".r2.cloudflarestorage.com",
+			"https://elsewhere.test",
+			self.config["endpoint"] + "?secret=yes",
 		):
 			with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
 				self.module.PrivateStorage({**self.config, "endpoint": endpoint})
+		for prefix in ("../other", "backup/../other", "backup//other", ""):
+			with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+				self.module.PrivateStorage({**self.config, "prefix": prefix})
 
-	def test_public_bucket_and_redirects_are_rejected(self):
-		storage, session = self.storage()
-		session.request.return_value = self.response({"enabled": True, "$permissions": ['read("any")']})
-		with self.assertRaises(self.module.BackupStorageError):
+	def test_bucket_access_failure_prevents_dump_and_hides_credentials(self):
+		storage, client = self.storage()
+		client.head_bucket.side_effect = EndpointConnectionError(endpoint_url="contains-test-only-secret")
+		with self.assertRaises(self.module.BackupStorageError) as error:
 			storage.check_bucket()
-		session.request.return_value = self.response(status=302)
-		with self.assertRaises(self.module.BackupStorageError):
-			storage.request("GET")
-		self.assertFalse(session.request.call_args.kwargs["allow_redirects"])
+		self.assertNotIn(self.config["secret_access_key"], str(error.exception))
 
 	def test_network_errors_do_not_reveal_credentials(self):
-		storage, session = self.storage()
-		session.request.side_effect = requests.ConnectionError("contains-test-only-api-key")
+		storage, client = self.storage()
+		client.upload_file.side_effect = EndpointConnectionError(endpoint_url="contains-test-only-secret")
 		with self.assertRaises(self.module.BackupStorageError) as error:
-			storage.request("GET")
-		self.assertNotIn(self.config["api_key"], str(error.exception))
+			storage.upload_and_verify("backup.ezbk", {"bytes": 1, "sha256": "test"})
+		self.assertNotIn(self.config["secret_access_key"], str(error.exception))
 
-	def test_chunk_upload_is_private_and_verified_by_download(self):
-		storage, session = self.storage()
-		file_id = "a" * 32
+	def test_r2_upload_has_scoped_prefix_and_full_readback_verification(self):
+		storage, client = self.storage()
 		payload = b"encrypted-test-data"
-		replies = [self.response({"$id": file_id, "$permissions": []}) for _ in range(3)]
-		replies.append(self.response(blocks=[payload[:5], payload[5:]]))
-		session.request.side_effect = replies
+		body = Mock()
+		body.iter_chunks.return_value = [payload[:5], payload[5:]]
+		client.get_object.return_value = {"Body": body}
 		with tempfile.TemporaryDirectory() as directory:
 			path = Path(directory) / "backup.ezbk"
 			path.write_bytes(payload)
-			with (
-				patch.object(self.module, "UPLOAD_CHUNK", 7),
-				patch.object(self.module.uuid, "uuid4") as uuid,
-			):
-				uuid.return_value.hex = file_id
-				result = storage.upload_and_verify(
-					path, {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
-				)
-		self.assertEqual(result, file_id)
-		calls = session.request.call_args_list
-		self.assertEqual(calls[0].kwargs["headers"]["Content-Range"], "bytes 0-6/19")
-		self.assertEqual(calls[1].kwargs["headers"]["X-Appwrite-ID"], file_id)
-		self.assertTrue(calls[-1].kwargs["stream"])
-		self.assertFalse(session.trust_env)
+			expected = {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+			key = storage.upload_and_verify(path, expected)
+		self.assertTrue(key.startswith("erpnext-backups/site/backup-"))
+		self.assertTrue(key.endswith(".ezbk"))
+		self.assertEqual(client.upload_file.call_args.args[1:], (self.config["bucket"], key))
+		self.assertEqual(
+			client.upload_file.call_args.kwargs["ExtraArgs"]["Metadata"]["sha256"], expected["sha256"]
+		)
+		self.assertNotIn("ACL", client.upload_file.call_args.kwargs["ExtraArgs"])
+		client.get_object.assert_called_once_with(Bucket=self.config["bucket"], Key=key)
+		body.close.assert_called_once()
+		client.delete_object.assert_not_called()
 
 	def test_bad_readback_cannot_be_recorded_as_success(self):
-		storage, session = self.storage()
-		file_id = "a" * 32
-		session.request.side_effect = [
-			self.response({"$id": file_id, "$permissions": []}),
-			self.response(blocks=[b"wrong"]),
-		]
-		with tempfile.TemporaryDirectory() as directory:
-			path = Path(directory) / "backup.ezbk"
-			path.write_bytes(b"ciphertext")
-			with (
-				patch.object(self.module.uuid, "uuid4") as uuid,
-				self.assertRaises(self.module.BackupStorageError),
-			):
-				uuid.return_value.hex = file_id
-				storage.upload_and_verify(path, {"bytes": 10, "sha256": "not-the-hash"})
+		storage, client = self.storage()
+		body = Mock()
+		body.iter_chunks.return_value = [b"wrong"]
+		client.get_object.return_value = {"Body": body}
+		with self.assertRaises(self.module.BackupStorageError):
+			storage.upload_and_verify("backup.ezbk", {"bytes": 10, "sha256": "not-the-hash"})
+		body.close.assert_called_once()
 
 	def test_disabled_scheduler_and_non_admin_manual_request_do_not_queue(self):
 		self.module.schedule_backup()

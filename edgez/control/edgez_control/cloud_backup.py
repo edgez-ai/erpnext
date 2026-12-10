@@ -1,20 +1,23 @@
-"""Opt-in full-site backups to existing private EdgeZ Appwrite Storage."""
+"""Opt-in encrypted full-site backups directly to Cloudflare R2."""
 
 import hashlib
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
+import boto3
 import frappe
-import requests
+from boto3.exceptions import S3UploadFailedError
+from boto3.s3.transfer import TransferConfig
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 
 from edgez_control.backup_archive import encrypt_archive
-
-UPLOAD_CHUNK = 5 * 1024 * 1024
 
 
 class BackupStorageError(RuntimeError):
@@ -22,75 +25,92 @@ class BackupStorageError(RuntimeError):
 
 
 class PrivateStorage:
+	"""Direct R2 storage using the organization's existing cloud S3 key pair."""
+
 	def __init__(self, config):
-		endpoint = config.get("endpoint", "https://appwrite.edgez.ai/v1").rstrip("/")
+		endpoint = config.get("endpoint", "").rstrip("/")
 		url = urlsplit(endpoint)
 		if (
-			url.scheme != "https"
-			or url.hostname not in {"appwrite.edgez.ai", "platform.edgez.ai"}
+			config.get("backend") != "r2"
+			or url.scheme != "https"
+			or not re.fullmatch(r"[a-f0-9]{32}\.r2\.cloudflarestorage\.com", url.hostname or "")
 			or url.port not in (None, 443)
 			or url.username
 			or url.password
-			or url.path != "/v1"
+			or url.path
 			or url.query
 			or url.fragment
 		):
-			raise ValueError("Use the existing EdgeZ HTTPS Storage endpoint")
-		for field in ("project_id", "bucket_id", "api_key"):
+			raise ValueError("Use the configured Cloudflare R2 HTTPS endpoint")
+		for field in ("bucket", "prefix", "access_key_id", "secret_access_key"):
 			if not isinstance(config.get(field), str) or not config[field].strip():
-				raise ValueError("Cloud backup storage configuration is incomplete")
-		self.base = endpoint + "/storage/buckets/" + quote(config["bucket_id"], safe="")
-		self.http = requests.Session()
-		self.http.trust_env = False
-		self.http.headers.update(
-			{"X-Appwrite-Project": config["project_id"], "X-Appwrite-Key": config["api_key"]}
+				raise ValueError("R2 backup configuration is incomplete")
+		if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", config["bucket"]):
+			raise ValueError("Invalid R2 bucket name")
+		self.prefix = config["prefix"].strip("/")
+		if not re.fullmatch(r"[A-Za-z0-9_/-]+", self.prefix) or "//" in self.prefix:
+			raise ValueError("Use a dedicated backup object prefix")
+		self.bucket = config["bucket"]
+		self.client = boto3.client(
+			"s3",
+			endpoint_url=endpoint,
+			region_name=config.get("region", "auto"),
+			aws_access_key_id=config["access_key_id"],
+			aws_secret_access_key=config["secret_access_key"],
+			config=Config(
+				signature_version="s3v4",
+				connect_timeout=10,
+				read_timeout=180,
+				retries={"max_attempts": 3, "mode": "standard"},
+				proxies={},
+				s3={"addressing_style": "path"},
+				request_checksum_calculation="when_required",
+				response_checksum_validation="when_required",
+			),
 		)
 
-	def request(self, method, suffix="", **kwargs):
-		try:
-			response = self.http.request(
-				method, self.base + suffix, timeout=(10, 180), allow_redirects=False, **kwargs
-			)
-		except requests.RequestException:
-			raise BackupStorageError("Private cloud storage request failed") from None
-		if not 200 <= response.status_code < 300:
-			response.close()
-			raise BackupStorageError(f"Private cloud storage returned HTTP {response.status_code}")
-		return response
-
 	def check_bucket(self):
-		with self.request("GET") as response:
-			bucket = response.json()
-		if bucket.get("$permissions") != [] or bucket.get("enabled") is not True:
-			raise BackupStorageError("Backups require an enabled bucket with no public or user grants")
+		try:
+			self.client.head_bucket(Bucket=self.bucket)
+		except (BotoCoreError, ClientError):
+			raise BackupStorageError("R2 bucket access failed") from None
+
+	def close(self):
+		self.client.close()
 
 	def upload_and_verify(self, path, expected):
-		file_id = uuid.uuid4().hex
-		size = Path(path).stat().st_size
-		with open(path, "rb") as source:
-			for start in range(0, size, UPLOAD_CHUNK):
-				block = source.read(UPLOAD_CHUNK)
-				headers = {"Content-Range": f"bytes {start}-{start + len(block) - 1}/{size}"}
-				if start:
-					headers["X-Appwrite-ID"] = file_id
-				with self.request(
-					"POST",
-					"/files",
-					headers=headers,
-					data={"fileId": file_id},
-					files={"file": (Path(path).name, block, "application/octet-stream")},
-				) as response:
-					receipt = response.json()
-				if receipt.get("$id") != file_id or receipt.get("$permissions") != []:
-					raise BackupStorageError("Cloud upload did not retain the expected private file identity")
-		digest, downloaded = hashlib.sha256(), 0
-		with self.request("GET", f"/files/{file_id}/download", stream=True) as response:
-			for block in response.iter_content(chunk_size=1024 * 1024):
+		key = f"{self.prefix}/{Path(path).name.removesuffix('.ezbk')}-{uuid.uuid4().hex}.ezbk"
+		body = None
+		try:
+			self.client.upload_file(
+				str(path),
+				self.bucket,
+				key,
+				ExtraArgs={
+					"ContentType": "application/octet-stream",
+					"Metadata": {"sha256": expected["sha256"]},
+				},
+				Config=TransferConfig(
+					multipart_threshold=16 * 1024 * 1024,
+					multipart_chunksize=16 * 1024 * 1024,
+					max_concurrency=2,
+					use_threads=False,
+				),
+			)
+			response = self.client.get_object(Bucket=self.bucket, Key=key)
+			body = response["Body"]
+			digest, downloaded = hashlib.sha256(), 0
+			for block in body.iter_chunks(chunk_size=1024 * 1024):
 				digest.update(block)
 				downloaded += len(block)
-		if downloaded != expected["bytes"] or digest.hexdigest() != expected["sha256"]:
-			raise BackupStorageError("Cloud backup verification failed")
-		return file_id
+			if downloaded != expected["bytes"] or digest.hexdigest() != expected["sha256"]:
+				raise BackupStorageError("R2 backup verification failed")
+			return key
+		except (BotoCoreError, ClientError, S3UploadFailedError):
+			raise BackupStorageError("R2 backup transfer failed") from None
+		finally:
+			if body is not None:
+				body.close()
 
 
 def _config():
@@ -142,10 +162,10 @@ def _run_backup():
 	storage = PrivateStorage(config)
 	lock = frappe.cache().lock(f"edgez-cloud-backup:{frappe.local.site}", timeout=7200, blocking_timeout=0)
 	if not lock.acquire(blocking=False):
-		storage.http.close()
+		storage.close()
 		return {"locked": True}
 	try:
-		storage.check_bucket()  # Fail before dumping data if the destination is not private.
+		storage.check_bucket()  # Fail before dumping data if the existing R2 credentials cannot reach the bucket.
 		from frappe.utils.backups import get_or_generate_backup_encryption_key, new_backup
 
 		passphrase = get_or_generate_backup_encryption_key()
@@ -182,8 +202,15 @@ def _run_backup():
 				"frappe_encrypted": bool(frappe.get_system_settings("encrypt_backup")),
 			}
 			expected = encrypt_archive(paths, archive, passphrase, metadata)
-			file_id = storage.upload_and_verify(archive, expected)
-		receipt = {"file_id": file_id, "created_at": timestamp, "verified": True, **expected}
+			object_key = storage.upload_and_verify(archive, expected)
+		receipt = {
+			"storage": "cloudflare-r2",
+			"bucket": config["bucket"],
+			"object_key": object_key,
+			"created_at": timestamp,
+			"verified": True,
+			**expected,
+		}
 		fd, name = tempfile.mkstemp(prefix=".edgez-cloud-", dir=root)
 		with os.fdopen(fd, "w") as output:
 			json.dump(receipt, output)
@@ -192,5 +219,5 @@ def _run_backup():
 		os.replace(name, root / "edgez-cloud-last-success.json")
 		return receipt
 	finally:
-		storage.http.close()
+		storage.close()
 		lock.release()

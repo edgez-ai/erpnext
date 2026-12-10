@@ -34,7 +34,7 @@ jobs:
           npm run build
       - name: Test finance boundaries and encrypted cloud backups
         run: |
-          python3 -m pip install 'cryptography>=46' 'requests>=2.31,<3'
+          python3 -m pip install 'cryptography>=46' 'requests>=2.31,<3' 'boto3>=1.36,<2'
           PYTHONPATH=edgez/control python3 -m unittest discover -s edgez/control/tests -v
       - name: Define immutable source tag
         run: echo "IMAGE=ghcr.io/edgez-ai/erpnext:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"

@@ -1,126 +1,87 @@
-# ERPNext backups in private EdgeZ cloud storage
+# Encrypted ERPNext backups directly to Cloudflare R2
 
-This opt-in function uses Frappe's full-site backup generator and stores an encrypted
-archive in the existing EdgeZ Appwrite Storage service. It includes the database,
-public files, private files and site configuration. The site configuration contains
-the encryption key needed to recover stored integration passwords.
+Full-site backups include the database, public files, private files and site
+configuration. AES-256-GCM encrypts the complete archive before any upload,
+including configuration secrets. Backups use the same R2 S3 access-key pair
+already used by the EdgeZ cloud service; no Appwrite file API is involved.
 
-Backups are disabled until configured by the host administrator. No provider or
-bank authorization is changed. Nothing is deployed or backed up merely by merging
-this code. Rebuild/install the reviewed runtime and run `bench --site frontend migrate`
-so the optional daily scheduler hook is registered.
+## Private host configuration
 
-## Cloud destination
-
-Use a dedicated **private backup bucket**, separate from invoice proof PDFs. The
-bucket must be enabled and have **no bucket permission grants** (`$permissions: []`).
-The service also verifies that each uploaded file has no permission grants. Access
-is through the organization's authenticated Console or a server credential, never
-a public download URL.
-
-Configure the bucket's file-size limit for the full encrypted archive and enable
-cloud storage encryption. Keep the bucket's configured total/file limits and cloud
-quota under review; hitting a limit fails the job instead of reporting success.
-The uploader uses Appwrite's five-MiB chunk protocol for large files.
-
-Create a dedicated project API key with `buckets.read`, `files.write` and `files.read`.
-Use a dedicated backup project when isolating that key from other project files is
-required. Store the key only in the site's private configuration or secret manager;
-never add it to this repository, client JavaScript, an invoice attachment or logs.
-
-Configure `edgez_cloud_backup` in the private site config:
+Configure `edgez_cloud_backup` in the site's private configuration. Keep both S3
+credentials out of Git, logs and public documents.
 
 ```json
 {
   "edgez_cloud_backup": {
     "enabled": true,
     "daily": true,
-    "endpoint": "https://appwrite.edgez.ai/v1",
-    "project_id": "YOUR_PRIVATE_BACKUP_PROJECT",
-    "bucket_id": "YOUR_PRIVATE_BACKUP_BUCKET",
-    "api_key": "SET_PRIVATELY_ON_THE_HOST"
+    "backend": "r2",
+    "endpoint": "https://ACCOUNT_ID.r2.cloudflarestorage.com",
+    "region": "auto",
+    "bucket": "models-apac",
+    "prefix": "erpnext-backups/invoice-52d6e3de",
+    "access_key_id": "SET_PRIVATELY_FROM_EXISTING_CLOUD_KEY",
+    "secret_access_key": "SET_PRIVATELY_FROM_EXISTING_CLOUD_KEY"
   }
 }
 ```
 
-`https://platform.edgez.ai/v1` is also supported. Redirects, other hosts and
-unencrypted HTTP are rejected. Set `daily: false` for manual backups only. Daily
-jobs use Frappe's `daily_long` schedule; job and Redis locks prevent overlap.
-No cloud retention/deletion policy is changed by this code. Configure retention
-separately in the private storage platform; failed/incomplete uploads may need
-administrator cleanup and are never advertised as verified restore points.
+The shared key retains its existing bucket scope. The backup code writes only
+under its configured prefix. It does not change public access, other cloud
+objects, lifecycle policies or retention, and does not create public URLs.
+The archive remains encrypted independently of bucket settings. Confirm that the
+bucket has no public domain before relying on bucket-level confidentiality.
 
-## Manual backup
+Install the reviewed image and run `bench --site frontend migrate` to register
+`daily_long`. Set `daily: false` for manual backups only. Native framework cleanup
+rejects subdirectories inside `private/backups`, so staging and receipts use
+`private/edgez-cloud-backups` instead.
 
-As a System Manager, POST the existing authenticated Frappe API method:
+## Run and verify
+
+A System Manager can POST:
 
 ```text
 /api/method/edgez_control.cloud_backup.enqueue_backup
 ```
 
-Or use an authorized backend terminal for a synchronous run:
+Or an authorized server terminal can run:
 
 ```bash
 bench --site frontend execute edgez_control.cloud_backup.run_backup
 ```
 
-The upload is downloaded again and its complete SHA-256 and length are compared.
-Only then is a private receipt written to
-`sites/frontend/private/edgez-cloud-backups/edgez-cloud-last-success.json`. A queued job is
-not a completed backup. Failure emits a sanitized Error Log without keys, provider
-payloads, SQL or bank records, and returns `verified: false`. Check this result and
-the receipt; a background job finishing is not sufficient evidence of a backup.
-Staging and receipts are kept outside the framework’s native `private/backups` folder, whose cleanup rejects directories. Plaintext staging files are confined to a temporary
-0700 directory and removed on completion or failure. A killed host/process can
-leave a staging directory; include private local backup cleanup in operations.
+Uploads use the S3 SDK's multipart support. The complete object is downloaded
+again and its byte length and SHA-256 are checked. Only then is a private receipt
+written to `sites/frontend/private/edgez-cloud-backups/edgez-cloud-last-success.json`.
+The receipt identifies the bucket and object key. An uploaded object or queued job
+alone is not a verified backup. Failures produce sanitized errors and never
+replace a previous success receipt. Local plaintext staging is removed on normal
+completion/failure; abrupt host termination can leave private staging to clean up.
 
-## Encryption and recovery key
+## Recovery
 
-The outer `.ezbk` archive encrypts **all four backup components**, including site
-configuration. This is necessary because the framework's own backup encryption
-does not encrypt its site-config copy. No plaintext component is uploaded.
+The passphrase is Frappe's `backup_encryption_key`. Get it through **Download
+Backups → Get Encryption Key** and keep a copy in a separate password manager or
+offline store. Losing both this key and the ERP host makes the archives unusable.
+Do not store the plaintext recovery key alongside the R2 backup.
 
-The versioned `EZBK1` envelope uses AES-256-GCM with a fresh nonce and salt and
-PBKDF2-HMAC-SHA256 (600,000 iterations). Its encrypted tar contains a manifest with
-component lengths and SHA-256 checksums. Existing native Frappe backup encryption,
-if enabled, is preserved inside the outer archive.
+Download the object with the existing authorized R2 credentials. Compare it with
+the receipt, then decrypt on an isolated host using the matching ERP image:
 
-The passphrase is Frappe's `backup_encryption_key`, generated by its existing
-backup API if necessary. Before relying on cloud backups, get this key through
-**Download Backups → Get Encryption Key** and keep a recovery copy in a separate
-password manager/offline store. It cannot be recovered from an encrypted archive
-alone after the host is lost. Never put the recovery key next to cloud ciphertext
-in a plaintext file.
+```python
+import getpass
+from edgez_control.backup_archive import decrypt_archive
+decrypt_archive("backup.ezbk", "restore.tar.gz", getpass.getpass("Backup key: "))
+```
 
-## Restore drill
+The authenticated archive contains a manifest with hashes and lengths for all
+four components. Verify it before restoring the database and public/private files
+with Bench. Recover the original `encryption_key` from the configuration backup,
+while preserving the isolated host's database and service addresses. Keep banking,
+cloud backups, scheduler and outbound network disabled on the restored site.
+Check representative documents, attachments and integration-secret decryption.
+Upload/read-back integrity alone does not establish database restorability.
 
-1. Download a verified `.ezbk` file through an authorized private-storage account.
-   Compare its SHA-256 with the saved receipt where available.
-2. Use an isolated host with the matching reviewed ERPNext image/apps; do not
-   restore into the live site as a test. Keep the downloaded file and staging
-   directory private. Decrypt with the recovery key entered interactively:
-
-   ```python
-   import getpass
-   from edgez_control.backup_archive import decrypt_archive
-   decrypt_archive("backup.ezbk", "restore.tar.gz", getpass.getpass("Backup key: "))
-   ```
-
-3. Extract the authenticated tar into a private directory. Verify every component
-   against the encrypted manifest's length and hash. Restore the database plus
-   public/private files with the normal Bench restore tooling. If native Frappe
-   encryption was enabled, follow its encrypted-backup restore instructions for
-   those inner files.
-4. Recover the original site's `encryption_key` and needed application settings
-   from `site_config_backup.json`, while preserving the newly provisioned host's
-   database and service addresses. Keep cloud backup and automatic banking sync
-   disabled on the restored test site.
-5. Check login, representative invoices/quotations, private attachments and the
-   decryption of a test integration credential. Record the restore result and
-   elapsed time before treating this as a proven disaster-recovery backup.
-
-An upload/read-back check proves cloud byte integrity; it does not prove that the
-database can be restored. Automated real-site restore acceptance is not included.
-
-Framework references: [Bench backup](https://docs.frappe.io/framework/user/en/bench/reference/backup)
-and [backup encryption](https://docs.frappe.io/framework/user/en/guides/basics/how-to-enable-backup-encryption).
+References: [Cloudflare R2 with boto3](https://developers.cloudflare.com/r2/examples/aws/boto3/),
+[Frappe backup](https://docs.frappe.io/framework/user/en/bench/reference/backup).
